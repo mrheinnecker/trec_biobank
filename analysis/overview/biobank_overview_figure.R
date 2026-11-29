@@ -1,7 +1,9 @@
-## Biobank overview, step 2: figure (radial chain split by site).
-## Input: a data snapshot of biobank_overview.R (<overview_root>/data/<timestamp>/, default the newest).
+## Biobank overview figure: radial chain split by site.
+## Input: a snapshot of the main_data_connections sheet, downloaded with download_sheet_snapshot.R
+## (<overview_root>/input/<timestamp>/<tab>.tsv, default the newest).
 ## Every run writes into a new folder <overview_root>/runs/<YYYYmmdd_HHMMSS>/ with the plot, a copy of
-## this script (to compare the settings of two runs) and run_info.txt (data snapshot, git commit).
+## this script (to compare the settings of two runs), run_info.txt (input snapshot, git commit) and
+## unlinked_rows.tsv (rows left out because their parent is not in the tables).
 
 library(tidyverse)
 
@@ -14,17 +16,17 @@ local({
 })
 overview_root <- trec_paths$overview
 
-## data snapshot to use (folder name in <overview_root>/data); NA = the newest
-## (env OVERVIEW_DATA_SNAPSHOT, set by analysis/launcher.sh, overrides this)
-data_snapshot <- NA
-if (Sys.getenv("OVERVIEW_DATA_SNAPSHOT") != "") data_snapshot <- Sys.getenv("OVERVIEW_DATA_SNAPSHOT")
-ov_dir <- if (is.na(data_snapshot)) {
-  sort(list.dirs(file.path(overview_root, "data"), recursive=FALSE), decreasing=TRUE)[1]
+## input snapshot to use (folder name in <overview_root>/input); NA = the newest
+## (env OVERVIEW_INPUT_SNAPSHOT, set by analysis/launcher.sh, overrides this)
+input_snapshot <- NA
+if (Sys.getenv("OVERVIEW_INPUT_SNAPSHOT") != "") input_snapshot <- Sys.getenv("OVERVIEW_INPUT_SNAPSHOT")
+in_dir <- if (is.na(input_snapshot)) {
+  sort(list.dirs(file.path(overview_root, "input"), recursive=FALSE), decreasing=TRUE)[1]
 } else {
-  file.path(overview_root, "data", data_snapshot)
+  file.path(overview_root, "input", input_snapshot)
 }
-if (is.na(ov_dir) || !file.exists(file.path(ov_dir, "event_coverage.tsv"))) {
-  stop("No data snapshot with event_coverage.tsv found (run biobank_overview.R first): ", ov_dir)
+if (is.na(in_dir) || !file.exists(file.path(in_dir, "1_samplings.tsv"))) {
+  stop("No input snapshot with 1_samplings.tsv found (run download_sheet_snapshot.R first): ", in_dir)
 }
 
 ## optional note appended to the run folder name, e.g. "new_colours" -> 20261118_170000_new_colours
@@ -33,7 +35,7 @@ run_note <- ""
 if (Sys.getenv("OVERVIEW_RUN_NOTE") != "") run_note <- Sys.getenv("OVERVIEW_RUN_NOTE")
 plot_dir <- file.path(overview_root, "runs", paste0(format(Sys.time(), "%Y%m%d_%H%M%S"), if (nzchar(run_note)) paste0("_", run_note)))
 dir.create(plot_dir, recursive=TRUE)
-message("Data: ", ov_dir, "\nOutput: ", plot_dir)
+message("Input: ", in_dir, "\nOutput: ", plot_dir)
 
 ## run info + a copy of this script (Rscript, source() or the open file in RStudio)
 script_file <- tryCatch(
@@ -52,7 +54,7 @@ git_commit <- tryCatch(
 )
 writeLines(c(
   paste("time:", format(Sys.time())),
-  paste("data snapshot:", ov_dir),
+  paste("input snapshot:", in_dir),
   paste("script:", script_file),
   paste("git commit:", paste(git_commit, collapse=""))
 ), file.path(plot_dir, "run_info.txt"))
@@ -96,14 +98,14 @@ site_palette <- tribble(
 radial_chain_palette <- tribble(
   ~ring, ~key,       ~color,    ~label,                      ~repository,
   2,     "HPF",      "#2166AC", "HPF",                       "BioSamples",
-  2,     "PF",       "#4393C3", "plunge frozen (PF + WM)",   "BioSamples",   # only used with e_split_pf <- FALSE
   2,     "cryo PF",  "#4393C3", "plunge frozen (PF)",        "BioSamples",
   2,     "cryo WM",  "#92C5DE", "waffle method (WM)",        "BioSamples",
   2,     "MetaB",    "#5AAE61", "metabarcoding",             "BioSamples",
   2,     "Chem fix", "#9970AB", "chemically fixed",          "BioSamples",
+  2,     "EtOH",     "#DFC27D", "ethanol fixed",             "BioSamples",
   3,     "Epon",     "#B2182B", "Epon",                      "BioSamples",
   3,     "Lowicryl", "#EF8A62", "Lowicryl",                  "BioSamples",
-  4,     "V4V5 rRNA sequencing", "#1B7837", "V4V5 rRNA sequencing", "ENA",   # ring = e_metab_sequencing_ring
+  4,     "V4V5 rRNA sequencing", "#1B7837", "V4V5 rRNA sequencing", "ENA",
   4,     "HiTT",     "#D94801", "HiTT (X-ray)",              "BioImageArchive",
   4,     "resin LM", "#FD8D3C", "resin LM",                  "BioImageArchive",
   4,     "cryo LM",  "#FDAE6B", "cryo LM",                   "BioImageArchive",
@@ -138,36 +140,134 @@ radial_chain_sites_title <- "site"
 palette_colors <- function(pal) deframe(select(pal, key, color))
 
 site_colors <- palette_colors(site_palette)
-
-coverage <-read_tsv(file.path(ov_dir, "event_coverage.tsv"), show_col_types=FALSE)
-hpf_events <- read_tsv(file.path(ov_dir, "hpf_event_map.tsv"), col_types=cols(.default=col_character()))
-imaging_map <- read_tsv(file.path(ov_dir, "imaging_map.tsv"), col_types=cols(.default=col_character()))
-
-## ---- data: sites, samples, images ----------------------------------------------------------------
 site_levels <- names(site_colors)
 
-sample_maps <- c(
-  HPF="hpf_event_map.tsv",
-  `cryo PF`="cryo_pf_event_map.tsv",
-  `cryo WM`="cryo_wm_event_map.tsv",
-  MetaB="metab_event_map.tsv",
-  `Chem fix`="chemfix_event_map.tsv"
-)
+## ---- input tables ------------------------------------------------------------------------------
+## Tabs of the snapshot (one tsv per tab; CHECK is not used):
+##   1_samplings                         sampling events (event_id, site = Country)
+##   2_hpf, 2_pf_wm, 2_metab, 2_cf, 2_etoh   raw samples (sample_id -> event_id)
+##   3_epon, 3_lowicryl                  resin blocks (block_id -> HPF sample_id)
+##   4_hitt (block_id -> epon / lowicryl block_id), 4_resin_lm (block_id -> block_id),
+##   4_cryo_lm (sample_id -> PF / WM sample_id or HPF sample_name), 4_seq (Samples -> MetaB sample_id)
+##   5_tem (block_id -> non_remounted_block_id of the blocks), 5_sem / 5_exm (sample_id -> chem fix
+##   sample_id)
+## Every row is one sample / block / image, except 4_seq: the forward and reverse read files of a run
+## (ERR..._1 / _2) are one sequencing dataset.
+## Rows with a cell "trashed" or "missing" are left out; rows whose parent is not in the tables are left
+## out too (with everything below them) and listed in unlinked_rows.tsv of the run folder.
+
+drop_markers <- c("trashed", "missing")
+## site names of 1_samplings (Country) -> names in the figure (keys of site_palette)
+site_rename <- c(Reykjavik="Iceland")
+## block name of the sequencing datasets (key in radial_chain_palette)
+seq_block <- "V4V5 rRNA sequencing"
+
+read_tab <- function(tab) {
+  t <- read_tsv(file.path(in_dir, paste0(tab, ".tsv")), col_types=cols(.default=col_character()),
+                name_repair="unique_quiet", show_col_types=FALSE)
+  bad <- apply(t, 1, function(x) any(tolower(str_trim(x)) %in% drop_markers, na.rm=TRUE))
+  if (any(bad)) message(sprintf("%-12s %4d rows trashed / missing left out", tab, sum(bad)))
+  t[!bad, ]
+}
+
+## rows whose key is not among the parent keys are left out and collected in `unlinked`
+unlinked <- list()
+keep_linked <- function(child, key, parent_keys, label, id=key) {
+  ok <- !is.na(child[[key]]) & child[[key]] %in% parent_keys
+  if (any(!ok)) {
+    message(sprintf("%-12s %4d of %4d rows without parent left out", label, sum(!ok), length(ok)))
+    unlinked[[length(unlinked) + 1]] <<- tibble(table=label, id=child[[id]][!ok], parent_key=child[[key]][!ok])
+  }
+  child[ok, ]
+}
+
+## events (ring 1)
+events <- read_tab("1_samplings") %>%
+  filter(!is.na(event_id)) %>%
+  transmute(event_id, site=recode(Country, !!!site_rename))
+unknown_sites <- setdiff(events$site, site_levels)
+if (length(unknown_sites) > 0) warning("sites not in site_palette (left out): ", paste(unknown_sites, collapse=", "))
+events <- filter(events, site %in% site_levels)
+
+## raw samples (ring 2): uid = one per row; alt_id = second name the layers below may use
+## (HPF: sample_name, used by cryo LM; chem fix: barcode)
+samples <- bind_rows(
+  read_tab("2_hpf") %>% transmute(sample_type="HPF", sample_id, alt_id=sample_name, event_id) %>%
+    keep_linked("event_id", events$event_id, "2_hpf", "sample_id"),
+  read_tab("2_pf_wm") %>% transmute(sample_type, sample_id, event_id) %>%
+    keep_linked("event_id", events$event_id, "2_pf_wm", "sample_id"),
+  read_tab("2_metab") %>% transmute(sample_type="MetaB", sample_id, event_id) %>%
+    keep_linked("event_id", events$event_id, "2_metab", "sample_id"),
+  read_tab("2_cf") %>% transmute(sample_type="Chem fix", sample_id, alt_id=barcode, event_id) %>%
+    keep_linked("event_id", events$event_id, "2_cf", "sample_id"),
+  read_tab("2_etoh") %>% transmute(sample_type="EtOH", sample_id, event_id) %>%
+    keep_linked("event_id", events$event_id, "2_etoh", "sample_id")
+) %>%
+  left_join(events, by="event_id") %>%
+  mutate(uid=row_number())
+
+## sample_id / alt_id -> sample (first row of a name that occurs twice)
+sample_lookup <- function(types) {
+  s <- filter(samples, sample_type %in% types)
+  bind_rows(transmute(s, key=sample_id, uid), transmute(s, key=alt_id, uid)) %>%
+    filter(!is.na(key)) %>%
+    distinct(key, .keep_all=TRUE)
+}
+with_sample <- function(child, key, types, label, id=key) {
+  lk <- sample_lookup(types)
+  child %>%
+    keep_linked(key, lk$key, label, id) %>%
+    ## own columns with these names (e.g. site in 4_cryo_lm) are replaced by the sample's
+    select(-any_of(c("uid", "site", "sample_type"))) %>%
+    left_join(lk, by=setNames("key", key)) %>%
+    left_join(samples %>% select(uid, site, sample_type), by="uid")
+}
+
+## resin blocks (ring 3): key of a block = non_remounted_block_id (the pieces _P1, _P2 ... of a
+## remounted block count as one block)
+blocks <- bind_rows(
+  read_tab("3_epon") %>% transmute(resin="Epon", block_id, block_key=coalesce(non_remounted_block_id, block_id), sample_id),
+  read_tab("3_lowicryl") %>% transmute(resin="Lowicryl", block_id, block_key=block_id, sample_id)
+) %>%
+  with_sample("sample_id", "HPF", "3_blocks", "block_id")
+
+## images / datasets (rings 4 and 5): site, imaging, key (sample uid or block_key), resin
+block_cols <- blocks %>% distinct(block_id, .keep_all=TRUE) %>% select(block_id, block_key, resin, uid, site)
+hitt <- read_tab("4_hitt") %>%
+  keep_linked("block_id", blocks$block_id, "4_hitt") %>%
+  left_join(block_cols, by="block_id") %>%
+  transmute(site, imaging="HiTT", key=block_key, resin)
+resin_lm <- read_tab("4_resin_lm") %>%
+  keep_linked("block_id", blocks$block_id, "4_resin_lm") %>%
+  left_join(block_cols, by="block_id") %>%
+  transmute(site, imaging="resin LM", key=block_key, resin)
+tem <- read_tab("5_tem") %>%
+  keep_linked("block_id", blocks$block_key, "5_tem", "path") %>%
+  left_join(block_cols %>% distinct(block_key, .keep_all=TRUE) %>% select(-block_id), by=c("block_id"="block_key")) %>%
+  transmute(site, imaging="TEM", key=block_id, resin)
+cryo_lm <- read_tab("4_cryo_lm") %>%
+  with_sample("sample_id", c("HPF", "cryo PF", "cryo WM"), "4_cryo_lm", "path") %>%
+  transmute(site, imaging="cryo LM", key=as.character(uid), parent=sample_type)
+seq_runs <- read_tab("4_seq") %>%
+  transmute(run=str_extract(Name, "^[^_.]+"), sample_id=str_extract(Samples, "SAMEA[0-9]+")) %>%
+  distinct(run, .keep_all=TRUE) %>%
+  with_sample("sample_id", "MetaB", "4_seq", "run") %>%
+  transmute(site, imaging=seq_block, key=as.character(uid))
+sem <- read_tab("5_sem") %>%
+  with_sample("sample_id", "Chem fix", "5_sem", "file") %>%
+  transmute(site, imaging="SEM", key=as.character(uid))
+exm <- read_tab("5_exm") %>%
+  with_sample("sample_id", "Chem fix", "5_exm", "image_id") %>%
+  transmute(site, imaging="ExM", key=as.character(uid))
+
+unlinked <- bind_rows(unlinked)
 
 ## sites sized by sampling events
-ring1_nodes <- coverage %>%
-  filter(site %in% site_levels) %>%
+ring1_nodes <- events %>%
   count(site, name="size") %>%
   mutate(site=factor(site, levels=site_levels)) %>%
   arrange(site)
 
-samples_per_type <- imap_dfr(sample_maps, function(file, sample_type) {
-  read_tsv(file.path(ov_dir, file), col_types=cols(.default=col_character())) %>%
-    ## as in the circle: samples with a sampling event
-    filter(site %in% site_levels, !is.na(event_id)) %>%
-    count(site, name="size") %>%
-    mutate(sample_type=sample_type)
-})
 
 ## ---- geometry helpers --------------------------------------------------------------------------
 ## angles in degrees, clockwise from the top; ring 1 (sites): gaps between the sites
@@ -229,105 +329,26 @@ is_dark <- function(colors) {
 
 ## ---- paths: sites -> samples -> resin blocks -> imaging -> cells -----------------------------------
 ## ring 1: sites (sized by events)
-## ring 2: sample types (samples)
-## ring 3: HPF samples embedded in resin, Epon / Lowicryl from the block name (_epo / _low) (samples)
-## ring 4: imaging of the physical sample: HiTT, resin LM, cryo LM (images)
-## ring 5: "cells": TEM, SEM and ExM (usually one cell per image)
-## Paths that skip a ring (PF -> cryo LM, chem fix -> SEM, resin block -> TEM without HiTT) run through
-## an invisible pass-through block of that ring, drawn as one continuous flow.
-## TEM comes from HiTT when the same HPF sample (block) has HiTT images.
+## ring 2: raw samples per type (samples)
+## ring 3: resin blocks, Epon / Lowicryl (blocks; remounted pieces count as one block)
+## ring 4: imaging of the physical sample (HiTT, resin LM, cryo LM) and the sequencing datasets
+## ring 5: "cells": TEM, SEM and ExM (images)
+## Paths that skip a ring (PF -> cryo LM, MetaB -> sequencing, chem fix -> SEM / ExM, resin block -> TEM
+## without HiTT) run through an invisible pass-through block of that ring, drawn as one continuous flow.
+## TEM comes from HiTT when the same block (block_key) has HiTT scans.
+## Widths: w_from in the unit of the ring the flow starts in, w_to in the unit of the ring it ends in.
 
-## blocks without _epo / _low in the name (block?, a few without suffix) count as Epon
-resin_of <- function(x) {
-  if_else(str_detect(x, regex("_low", ignore_case=TRUE)), "Lowicryl", "Epon")
-}
 pass_prefix <- "pass:"
 is_pass <- function(x) str_starts(x, fixed(pass_prefix))
+pass <- function(x) paste(pass_prefix, x)
 
-merge_sample_type <- function(x) {
-  ## plunge frozen: cryo PF and WM together
-  recode(x, `cryo PF`="PF", `cryo WM`="PF", `Chem fixation`="Chem fix")
-}
-
-chain_samples <- samples_per_type %>%
-  mutate(sample_type=merge_sample_type(sample_type)) %>%
-  count(site, sample_type, wt=size, name="size")
-
-chain_images <- imaging_map %>%
-  filter(!is.na(event_id), !is.na(sample_layer)) %>%
-  inner_join(coverage %>% select(event_id, site), by="event_id") %>%
-  filter(site %in% site_levels) %>%
-  mutate(
-    sample_type=merge_sample_type(sample_layer),
-    imaging=recode(imaging, `cryo LM PF`="cryo LM", `cryo LM WM`="cryo LM", `cryo LM HPF`="cryo LM"),
-    sample_key=coalesce(sample_key, image_id)
-  )
-
-## the ExM images come from chemically fixed FA2 aliquots, which are not in the chem fixation sheet:
-## they are added to the chem fix samples
-chain_samples <- bind_rows(
-  chain_samples,
-  chain_images %>%
-    filter(imaging == "ExM") %>%
-    distinct(site, sample_key) %>%
-    count(site, name="size") %>%
-    mutate(sample_type="Chem fix")
-) %>%
-  count(site, sample_type, wt=size, name="size")
-
-## resin per HPF sample: block name in the HPF sheet, else the block / image name of its images
-## resin blocks not in the HPF sheet, linked to the event only (Vigo log; written by biobank_overview.R)
-blocks_extra_file <- file.path(ov_dir, "resin_blocks_extra.tsv")
-blocks_extra <- if (file.exists(blocks_extra_file)) {
-  read_tsv(blocks_extra_file, col_types=cols(.default=col_character())) %>% filter(!is.na(event_id))
-} else {
-  tibble(site=character(), event_id=character(), resin=character(), sample_key=character())
-}
-
-key_resin <- bind_rows(
-  blocks_extra %>% transmute(sample_key, resin),
-  hpf_events %>%
-    filter(!is.na(block_name), block_name != "discarded") %>%
-    transmute(sample_key=barcode, resin=resin_of(block_name)),
-  chain_images %>%
-    filter(sample_type == "HPF", imaging %in% c("TEM", "HiTT", "resin LM")) %>%
-    transmute(sample_key, resin=resin_of(coalesce(block_name, image_id)))
-) %>%
-  distinct(sample_key, .keep_all=TRUE)
-
-chain_images <- chain_images %>%
-  left_join(key_resin, by="sample_key")
-
-## HPF samples in resin: blocks in the HPF sheet and blocks only known from TEM / HiTT / resin LM images
-embedded <- bind_rows(
-  hpf_events %>%
-    filter(!is.na(event_id), site %in% site_levels, !is.na(block_name), block_name != "discarded") %>%
-    transmute(site, sample_key=barcode),
-  chain_images %>%
-    filter(sample_type == "HPF", imaging %in% c("TEM", "HiTT", "resin LM")) %>%
-    distinct(site, sample_key),
-  blocks_extra %>% filter(site %in% site_levels) %>% transmute(site, sample_key)
-) %>%
-  distinct(site, sample_key) %>%
-  left_join(key_resin, by="sample_key") %>%
-  mutate(resin=coalesce(resin, "Epon"))
-
-keys_with <- function(img) {
-  chain_images %>% filter(imaging == img) %>% distinct(sample_key) %>% pull()
-}
-hitt_keys <- keys_with("HiTT")
-tem_keys <- keys_with("TEM")
-
-images_of <- function(img, keys=NULL) {
-  out <- chain_images %>% filter(imaging == img)
-  if (!is.null(keys)) out <- out %>% filter(sample_key %in% keys)
-  out
-}
-## per site (and resin): samples (distinct keys) and images; "{resin}" in from / to is the resin type
-per_site <- function(img_rows, from, to, w_from, w_to) {
-  img_rows %>%
+## per site (and resin): distinct keys (samples / blocks) and rows (images / datasets);
+## "{resin}" in from / to is replaced by the resin type
+per_site <- function(rows, from, to, w_from, w_to) {
+  if (!"resin" %in% names(rows)) rows$resin <- NA_character_
+  rows %>%
     group_by(site, resin) %>%
-    summarise(n_keys=n_distinct(sample_key), n_img=n(), .groups="drop") %>%
+    summarise(n_keys=n_distinct(key), n_img=n(), .groups="drop") %>%
     transmute(
       site,
       from=str_replace(from, fixed("{resin}"), coalesce(resin, "")),
@@ -336,40 +357,57 @@ per_site <- function(img_rows, from, to, w_from, w_to) {
       w_to={{ w_to }}
     )
 }
-pass_tem <- paste(pass_prefix, "TEM {resin}")
 
-## segments between ring k and k + 1, widths in the units of both rings
+hitt_blocks <- unique(hitt$key)
+tem_from_hitt <- filter(tem, key %in% hitt_blocks)
+tem_direct <- filter(tem, !key %in% hitt_blocks)
+cryo_of <- function(type) filter(cryo_lm, parent == type)
+pass_tem <- pass("TEM {resin}")
+
+## segments between ring k and k + 1
 segments_site <- list(
-  `1`=chain_samples %>% transmute(site, from=site, to=sample_type, w_from=size, w_to=size),
+  `1`=samples %>% count(site, sample_type, name="n") %>% transmute(site, from=site, to=sample_type, w_from=n, w_to=n),
   `2`=bind_rows(
-    embedded %>% count(site, resin, name="n") %>% transmute(site, from="HPF", to=resin, w_from=n, w_to=n),
-    per_site(images_of("cryo LM") %>% filter(sample_type == "PF"), "PF", paste(pass_prefix, "PF"), n_keys, n_keys),
-    ## HPF carriers kept in cryo and screened with cryo LM
-    per_site(images_of("cryo LM") %>% filter(sample_type == "HPF"), "HPF", paste(pass_prefix, "HPF cryo"), n_keys, n_keys),
-    per_site(images_of("SEM"), "Chem fix", paste(pass_prefix, "Chem fix"), n_keys, n_keys),
-    per_site(images_of("ExM"), "Chem fix", paste(pass_prefix, "Chem fix ExM"), n_keys, n_keys)
+    ## HPF samples -> resin blocks
+    blocks %>% group_by(site, resin) %>%
+      summarise(w_from=n_distinct(uid), w_to=n_distinct(block_key), .groups="drop") %>%
+      transmute(site, from="HPF", to=resin, w_from, w_to),
+    ## HPF carriers kept in cryo, PF and WM grids -> cryo LM
+    per_site(cryo_of("HPF"), "HPF", pass("HPF cryo"), n_keys, n_keys),
+    per_site(cryo_of("cryo PF"), "cryo PF", pass("cryo PF"), n_keys, n_keys),
+    per_site(cryo_of("cryo WM"), "cryo WM", pass("cryo WM"), n_keys, n_keys),
+    per_site(seq_runs, "MetaB", pass("MetaB"), n_keys, n_keys),
+    per_site(sem, "Chem fix", pass("Chem fix"), n_keys, n_keys),
+    per_site(exm, "Chem fix", pass("Chem fix ExM"), n_keys, n_keys)
   ),
   `3`=bind_rows(
-    per_site(images_of("HiTT"), "{resin}", "HiTT", n_keys, n_img),
-    per_site(images_of("resin LM"), "{resin}", "resin LM", n_keys, n_img),
-    per_site(images_of("TEM", setdiff(tem_keys, hitt_keys)), "{resin}", pass_tem, n_keys, n_img),
-    per_site(images_of("cryo LM") %>% filter(sample_type == "PF"), paste(pass_prefix, "PF"), "cryo LM", n_keys, n_img),
-    per_site(images_of("cryo LM") %>% filter(sample_type == "HPF"), paste(pass_prefix, "HPF cryo"), "cryo LM", n_keys, n_img),
-    per_site(images_of("SEM"), paste(pass_prefix, "Chem fix"), paste(pass_prefix, "SEM"), n_keys, n_img),
-    per_site(images_of("ExM"), paste(pass_prefix, "Chem fix ExM"), paste(pass_prefix, "ExM"), n_keys, n_img)
+    per_site(hitt, "{resin}", "HiTT", n_keys, n_img),
+    per_site(resin_lm, "{resin}", "resin LM", n_keys, n_img),
+    per_site(tem_direct, "{resin}", pass_tem, n_keys, n_img),
+    per_site(cryo_of("HPF"), pass("HPF cryo"), "cryo LM", n_keys, n_img),
+    per_site(cryo_of("cryo PF"), pass("cryo PF"), "cryo LM", n_keys, n_img),
+    per_site(cryo_of("cryo WM"), pass("cryo WM"), "cryo LM", n_keys, n_img),
+    per_site(seq_runs, pass("MetaB"), seq_block, n_keys, n_img),
+    per_site(sem, pass("Chem fix"), pass("SEM"), n_keys, n_img),
+    per_site(exm, pass("Chem fix ExM"), pass("ExM"), n_keys, n_img)
   ),
   `4`=bind_rows(
-    images_of("HiTT", tem_keys) %>%
-      count(site, name="n_hitt") %>%
-      inner_join(images_of("TEM", hitt_keys) %>% count(site, name="n_tem"), by="site") %>%
-      transmute(site, from="HiTT", to="TEM", w_from=n_hitt, w_to=n_tem),
-    per_site(images_of("TEM", setdiff(tem_keys, hitt_keys)), pass_tem, "TEM", n_img, n_img),
-    per_site(images_of("SEM"), paste(pass_prefix, "SEM"), "SEM", n_img, n_img),
-    per_site(images_of("ExM"), paste(pass_prefix, "ExM"), "ExM", n_img, n_img)
+    ## HiTT scans of the blocks with TEM -> their TEM images
+    hitt %>% filter(key %in% tem_from_hitt$key) %>% count(site, name="w_from") %>%
+      inner_join(tem_from_hitt %>% count(site, name="w_to"), by="site") %>%
+      transmute(site, from="HiTT", to="TEM", w_from, w_to),
+    per_site(tem_direct, pass_tem, "TEM", n_img, n_img),
+    per_site(sem, pass("SEM"), "SEM", n_img, n_img),
+    per_site(exm, pass("ExM"), "ExM", n_img, n_img)
   )
 ) %>%
   imap(~mutate(.x, seg=as.integer(.y), w_from=as.numeric(w_from), w_to=as.numeric(w_to))) %>%
   map(~filter(.x, w_from > 0, w_to > 0))
+
+## totals for the centre of the figure
+n_images <- nrow(hitt) + nrow(resin_lm) + nrow(cryo_lm) + nrow(tem) + nrow(sem) + nrow(exm)
+n_seq <- nrow(seq_runs)
+
 
 ## ---- E: radial chain split by site ------------------------------------------------------------------
 ## ring 1: sites (events), ring 2: sample types (samples), ring 3: resin blocks (samples),
@@ -394,16 +432,8 @@ e_radii <- map(seq_along(e_ring_widths), function(k) {
   r0 <- e_inner_radius + sum(head(e_ring_widths, k - 1)) + (k - 1) * e_ring_gap
   c(r0, r0 + e_ring_widths[k])
 })
-## ring 3: one derived sample per MetaB sample (block name = key in radial_chain_palette)
-## one derived sample per MetaB sample (block name = key in radial_chain_palette), in ring 3 or 4
-## (ring 4: the flow passes ring 3 in an invisible gap)
-e_metab_sequencing <- TRUE
-e_metab_sequencing_block <- "V4V5 rRNA sequencing"
-e_metab_sequencing_ring <- 4
-## ring 2: plunge frozen split into cryo PF and cryo WM (FALSE: one PF block)
-e_split_pf <- TRUE
 ## order of the sample types inside a site (NULL: by source position)
-e_ring2_order <- if (e_split_pf) c("MetaB", "HPF", "cryo PF", "cryo WM", "Chem fix") else c("MetaB", "HPF", "PF", "Chem fix")
+e_ring2_order <- c("MetaB", "HPF", "cryo PF", "cryo WM", "Chem fix", "EtOH")
 e_flow_alpha <- 0.5
 e_label_min <- c(`2`=4, `3`=4, `4`=4, `5`=4)  # rings 2-5: count inside blocks at least this wide (degrees)
 e_site_label_min <- 20                 # ring 1: name + event count inside sites at least this wide, else inside the ring (towards the centre)
@@ -412,9 +442,6 @@ e_margin <- 0.04                       # space around the outer ring (no labels 
 e_legend_position <- radial_chain_legend_position
 ## colours and legend: radial_chain_palette / radial_chain_ring_titles in the colour section at the top
 e_block_colors <- palette_colors(radial_chain_palette)
-radial_chain_palette <- radial_chain_palette %>%
-  mutate(ring=if_else(key == e_metab_sequencing_block, e_metab_sequencing_ring, ring)) %>%
-  filter(!(key == "PF" & e_split_pf), !(key %in% c("cryo PF", "cryo WM") & !e_split_pf))
 ## legend blocks: list of (title, entries with color + label), sites first if wanted, then ring 2-5
 e_legend_blocks <- c(
   if (radial_chain_legend_sites) list(list(title=radial_chain_sites_title, pal=site_palette)),
@@ -432,38 +459,6 @@ e_legend_blocks <- c(
 ## ---- layout E ----
 e_segments <- map(segments_site, ~mutate(filter(.x, site %in% site_levels), site=as.character(site)))
 
-## plunge frozen split into cryo PF and cryo WM: samples per type (ring 2) and their cryo LM images
-## (through the pass-through of ring 3 to cryo LM in ring 4), from the unmerged sample layer
-if (e_split_pf) {
-  pf_types <- c(`cryo PF`="cryo PF", `cryo WM`="cryo WM")
-  pf_samples <- samples_per_type %>%
-    filter(sample_type %in% pf_types, site %in% site_levels) %>%
-    transmute(site=as.character(site), from=site, to=sample_type, w_from=as.numeric(size), w_to=as.numeric(size), seg=1L)
-  pf_images <- imap(pf_types, ~images_of("cryo LM") %>% filter(sample_layer == .x, site %in% site_levels))
-  e_segments[[1]] <- bind_rows(filter(e_segments[[1]], to != "PF"), pf_samples)
-  e_segments[[2]] <- bind_rows(
-    filter(e_segments[[2]], from != "PF"),
-    imap_dfr(pf_images, ~per_site(.x, .y, paste(pass_prefix, .y), n_keys, n_keys))
-  ) %>% mutate(seg=2L)
-  e_segments[[3]] <- bind_rows(
-    filter(e_segments[[3]], from != paste(pass_prefix, "PF")),
-    imap_dfr(pf_images, ~per_site(.x, paste(pass_prefix, .y), "cryo LM", n_keys, n_img))
-  ) %>% mutate(seg=3L)
-  e_segments[1:3] <- map(e_segments[1:3], ~mutate(filter(.x, w_from > 0, w_to > 0), site=as.character(site), w_from=as.numeric(w_from), w_to=as.numeric(w_to)))
-}
-
-## derived samples outside the HPF / PF / chem fix paths: one sequencing library per MetaB sample, in ring 3, or in ring 4
-## through a pass-through of ring 3
-if (e_metab_sequencing) {
-  metab_n <- e_segments[[1]] %>% filter(to == "MetaB") %>% select(site, n=w_to)
-  if (e_metab_sequencing_ring == 3) {
-    e_segments[[2]] <- bind_rows(e_segments[[2]], transmute(metab_n, site, from="MetaB", to=e_metab_sequencing_block, w_from=n, w_to=n, seg=2L))
-  } else {
-    seq_pass <- paste(pass_prefix, "MetaB sequencing")
-    e_segments[[2]] <- bind_rows(e_segments[[2]], transmute(metab_n, site, from="MetaB", to=seq_pass, w_from=n, w_to=n, seg=2L))
-    e_segments[[3]] <- bind_rows(e_segments[[3]], transmute(metab_n, site, from=seq_pass, to=e_metab_sequencing_block, w_from=n, w_to=n, seg=3L))
-  }
-}
 
 ## ring sizes from the flows ending there
 e_sizes <- map(e_segments, ~summarise(group_by(.x, site, block=to), size=sum(w_to), .groups="drop"))
@@ -671,7 +666,8 @@ e_plot <- ggplot() +
     label=paste0(
       sum(ring1$size), " events\n",
       format(sum(e_sizes[[1]]$size), big.mark=","), " samples\n",
-      format(nrow(chain_images), big.mark=","), " images"
+      format(n_images, big.mark=","), " images\n",
+      format(n_seq, big.mark=","), " sequencing datasets"
     )
   ) +
   scale_fill_identity() +
@@ -802,3 +798,7 @@ if (e_legend_position != "none" && length(e_legend_blocks) > 0) {
 
 ggsave(file.path(plot_dir, "biobank_overview_radial_chain.png"), e_figure, width=e_width, height=e_fig_height, dpi=400, bg="white")
 ggsave_pdf(file.path(plot_dir, "biobank_overview_radial_chain.pdf"), e_figure, width=e_width, height=e_fig_height)
+
+## rows left out (no parent) and the flows of the figure (counts per site and path)
+write_tsv(unlinked, file.path(plot_dir, "unlinked_rows.tsv"), na="")
+write_tsv(bind_rows(segments_site) %>% select(seg, site, from, to, w_from, w_to), file.path(plot_dir, "figure_flows.tsv"))

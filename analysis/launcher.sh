@@ -75,8 +75,11 @@ TEM_INPUT=""
 ## data step: TRUE = download the sheets / collection tables again, FALSE = reuse the previous
 ## snapshot (only recompute the event maps)
 export OVERVIEW_REFRESH=TRUE
-## figure / sheet step: data snapshot (folder name in <DATA_ROOT>/analysis/overview/data; empty = newest)
+## sheet step: data snapshot (folder name in <DATA_ROOT>/analysis/overview/data; empty = newest)
 export OVERVIEW_DATA_SNAPSHOT=""
+## figure step: input snapshot of main_data_connections (folder name in <DATA_ROOT>/analysis/overview/input,
+## written by overview/download_sheet_snapshot.R; empty = newest)
+export OVERVIEW_INPUT_SNAPSHOT=""
 ## note appended to the figure run folder name (e.g. "new_colours")
 export OVERVIEW_RUN_NOTE=""
 ## Google sheet for the mapping tables (sheet step); empty = only tsv files

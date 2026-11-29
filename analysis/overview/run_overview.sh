@@ -4,9 +4,10 @@
 ## usage: run_overview.sh [step ...]
 ##   data    biobank_overview.R          -> new snapshot <data_root>/analysis/overview/data/<date>_<time>/
 ##   figure  biobank_overview_figure.R   -> new folder   <data_root>/analysis/overview/runs/<date>_<time>[_<note>]/
+##           (input: newest snapshot in <data_root>/analysis/overview/input/, see download_sheet_snapshot.R)
 ##   sheet   export_mapping_sheet.R      -> mapping tables to OVERVIEW_MAPPING_SHEET and <snapshot>/mapping_sheet/
 ##   (default: figure)
-## env:   OVERVIEW_REFRESH, OVERVIEW_DATA_SNAPSHOT, OVERVIEW_RUN_NOTE, OVERVIEW_MAPPING_SHEET,
+## env:   OVERVIEW_REFRESH, OVERVIEW_DATA_SNAPSHOT, OVERVIEW_INPUT_SNAPSHOT, OVERVIEW_RUN_NOTE, OVERVIEW_MAPPING_SHEET,
 ##        TREC_GOOGLE_KEY, TREC_DATA_ROOT, R_SIF, BINDS (see analysis/launcher.sh)
 set -euo pipefail
 
