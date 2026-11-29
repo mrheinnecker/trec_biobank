@@ -3,14 +3,19 @@
 ## biobank_overview.R, so the sheet shows exactly what the figures use.
 ##
 ## tabs (from the inside to the outside of the radial chain figure):
-##   1_event_to_raw_sample     every raw sample (HPF, cryo PF, cryo WM, MetaB, Chem fixation) -> sampling event
+##   1a_event_to_HPF           sampling event -> raw sample, one tab per layer:
+##   1b_event_to_PF_WM           1a HPF, 1b cryo PF + cryo WM, 1c MetaB, 1d Chem fixation; column
+##   1c_event_to_MetaB           override_event_id: event set by hand. Type an event ID (or "none") there
+##   1d_event_to_chemfix         and run the data step: it is added to event_overrides.tsv
 ##   2_raw_sample_to_derived   HPF sample -> resin block (Epon / Lowicryl) / kept in cryo / discarded;
 ##                             MetaB sample -> V4V5 rRNA sequencing (one per sample)
 ##   3_to_overview_scan        HiTT / resin LM / cryo LM datasets -> sample (barcode) or resin block
 ##   4_to_images               TEM -> HiTT scan of the same block or the block directly, SEM -> chem fixed
 ##                             tube, ExM -> chem fixed FA2 aliquot
 ##   summary                   rows per tab and status
-## status: clear (unique match), guessed (several candidates, one picked by a rule: check), dropped
+## every tab is split: <tab> (main campaign) and <tab>_pilots (pilot sites, only if it has rows);
+## Vigo is left out of the sheet (its own sample log)
+## status: manual (event set by hand: event_overrides.tsv / override_event_id), clear (unique match), guessed (several candidates, one picked by a rule: check), dropped
 ## (no match: not in the figure); in_figure = counted in the figure (status not dropped, site in the figure)
 ##
 ## env (set by analysis/launcher.sh): OVERVIEW_DATA_SNAPSHOT (folder name in <overview_root>/data, empty = newest),
@@ -48,13 +53,14 @@ events <- read_chr("event_coverage.tsv") %>% select(event_id, event_site=site, e
 overrides <- if (file.exists(file.path(ov_dir, "event_overrides.tsv"))) {
   read_tsv(file.path(ov_dir, "event_overrides.tsv"), col_types=cols(.default=col_character()), comment="#") %>%
     filter(!is.na(id)) %>%
-    select(table, id, override_note=note)
+    select(table, id, override_event_id=event_id, override_note=note)
 } else {
-  tibble(table=character(), id=character(), override_note=character())
+  tibble(table=character(), id=character(), override_event_id=character(), override_note=character())
 }
 
 sample_status <- function(q) case_when(
-  q %in% c("date", "date_ampm", "event_id", "manual", "pilot_slot", "pilot_date") ~ "clear",
+  q == "manual" ~ "manual",
+  q %in% c("date", "date_ampm", "event_id", "pilot_slot", "pilot_date") ~ "clear",
   q %in% c("untimed_event", "nearest_time") ~ "guessed",
   TRUE ~ "dropped"
 )
@@ -95,21 +101,33 @@ sample_files <- c(
   MetaB="metab_event_map.tsv", `Chem fixation`="chemfix_event_map.tsv"
 )
 samples <- imap_dfr(sample_files, ~mutate(read_chr(.x), sample_type=.y))
+## sample name of the sheet: HPF cryo name (or the block name: samples put into resin have no cryo
+## name), PF / WM new name, MetaB lab ID, Chem fixation sample name
+na_chr <- function(x) if_else(x %in% c("NA", ""), NA_character_, x)
+samples <- samples %>%
+  mutate(hpf_block=if_else(block_name %in% c("discarded", "block?"), NA_character_, na_chr(block_name)),
+         sample_name=coalesce(na_chr(cryo_name), hpf_block, na_chr(name), na_chr(lab_id))) %>%
+  select(-hpf_block)
 
 tab1 <- samples %>%
   left_join(events %>% select(event_id, event_site), by="event_id") %>%
   left_join(overrides, by=c("sample_type"="table", "barcode"="id")) %>%
   transmute(
-    sample_type, barcode,
+    sample_type, barcode, sample_name,
     sheet_site=site, sheet_date=date_raw, sheet_time_of_day=time_of_day,
     status=sample_status(match_quality),
     certainty=unname(certainty_sample[match_quality]),
     in_figure=status != "dropped" & !is.na(event_id) & event_site %in% figure_sites,
     match_quality, how_linked=unname(how_sample[match_quality]),
     event_site_id, event_time, event_id,
-    candidate_events, candidate_event_ids, override_note
+    candidate_events, candidate_event_ids, override_event_id, override_note
   ) %>%
   sort_tab(sample_type, sheet_site, sheet_date)
+## one tab per layer
+layer_tabs <- c(`1a_event_to_HPF`="HPF", `1b_event_to_PF_WM`="cryo PF|cryo WM",
+                `1c_event_to_MetaB`="MetaB", `1d_event_to_chemfix`="Chem fixation")
+tabs1 <- map(layer_tabs, ~filter(tab1, sample_type %in% str_split_1(.x, "\\|")))
+stopifnot(sum(map_int(tabs1, nrow)) == nrow(tab1))
 
 
 ## ---- 2: raw sample -> derived sample ----
@@ -130,7 +148,7 @@ hpf_derived <- hpf %>%
   left_join(events %>% select(event_id, event_site), by="event_id") %>%
   mutate(sample_in_figure=!is.na(event_id) & event_site %in% figure_sites) %>%
   transmute(
-    from_type="HPF", from_id=barcode, site,
+    from_type="HPF", from_id=barcode, from_name=na_if(cryo_name, "NA"), site,
     derived=case_when(
       block_name == "discarded" ~ "discarded",
       block_name == "block?" ~ "resin block (name unclear)",
@@ -179,7 +197,7 @@ image_blocks <- images %>%
 metab_derived <- tab1 %>%
   filter(sample_type == "MetaB") %>%
   transmute(
-    from_type="MetaB", from_id=barcode, site=sheet_site,
+    from_type="MetaB", from_id=barcode, from_name=sample_name, site=sheet_site,
     derived="V4V5 rRNA sequencing", derived_id=barcode,
     status=if_else(in_figure, "clear", "dropped"),
     how_linked="one sequencing library per MetaB sample (assumed, not from a sheet)",
@@ -199,12 +217,18 @@ event_blocks <- blocks_extra %>%
   )
 
 tab2 <- bind_rows(hpf_derived, image_blocks, event_blocks, metab_derived) %>%
+  ## sample name for the rows without one (blocks known from images): cryo name of that barcode
+  left_join(hpf %>% filter(!is.na(barcode), barcode != "NA") %>% distinct(barcode, .keep_all=TRUE) %>%
+              transmute(barcode, hpf_name=na_if(cryo_name, "NA")), by=c("from_id"="barcode")) %>%
+  mutate(from_name=coalesce(from_name, hpf_name), .after=from_id) %>%
+  select(-hpf_name) %>%
   sort_tab(from_type, site, from_id)
 
 
 ## ---- 3 / 4: images ----
 image_status <- function(link) case_when(
-  link %in% c("barcode", "block_name", "exm_annotation", "sem_chemfix", "manual") ~ "clear",
+  link == "manual" ~ "manual",
+  link %in% c("barcode", "block_name", "exm_annotation", "sem_chemfix") ~ "clear",
   link %in% c("name_event", "sem_chemfix_other_fraction") ~ "guessed",
   TRUE ~ "dropped"
 )
@@ -257,23 +281,40 @@ tab4 <- image_rows %>%
 
 
 ## ---- summary + write ----
-tabs <- list(
-  `1_event_to_raw_sample`=tab1,
+tabs <- c(tabs1, list(
   `2_raw_sample_to_derived`=tab2,
   `3_to_overview_scan`=tab3,
   `4_to_images`=tab4
-)
-type_col <- c(`1_event_to_raw_sample`="sample_type", `2_raw_sample_to_derived`="from_type",
+))
+## split into main campaign / pilots, without Vigo (site: the sheet site for tab 1, else the event /
+## image name site)
+pilot_sites <- c("Villefranche", "Iceland")
+row_site <- function(tab) {
+  cols <- intersect(c("sheet_site", "site", "name_site"), names(tab))
+  if (length(cols) == 0) return(rep(NA_character_, nrow(tab)))
+  do.call(coalesce, unname(as.list(tab[cols])))
+}
+tabs <- imap(tabs, function(tab, name) {
+  site <- row_site(tab)
+  keep <- is.na(site) | site != "Vigo"
+  pilot <- !is.na(site) & site %in% pilot_sites
+  out <- list(tab[keep & !pilot, ])
+  names(out) <- name
+  if (any(pilot)) out[[paste0(name, "_pilots")]] <- tab[pilot, ]
+  out
+}) %>% list_flatten(name_spec="{inner}")
+
+type_col <- c(setNames(rep("sample_type", length(tabs1)), names(tabs1)), `2_raw_sample_to_derived`="from_type",
               `3_to_overview_scan`="imaging", `4_to_images`="imaging")
 summary_tab <- imap_dfr(tabs, function(tab, name) {
   tab %>%
-    count(type=.data[[type_col[[name]]]], status, in_figure) %>%
+    count(type=.data[[type_col[[sub("_pilots$", "", name)]]]], status, in_figure) %>%
     mutate(tab=name, .before=1)
 }) %>%
   pivot_wider(names_from=c(status, in_figure), values_from=n, values_fill=0, names_glue="{status}{if_else(in_figure, '', ' (not in figure)')}") %>%
   mutate(total=rowSums(across(where(is.numeric)))) %>%
   mutate(snapshot=basename(ov_dir), written=format(Sys.time(), "%Y-%m-%d %H:%M"))
-summary_tab <- summary_tab %>% select(tab, type, any_of(c("clear", "guessed", "dropped")), everything())
+summary_tab <- summary_tab %>% select(tab, type, any_of(c("manual", "clear", "guessed", "dropped")), everything())
 tabs$summary <- summary_tab
 print(summary_tab, n=Inf, width=Inf)
 
@@ -286,4 +327,19 @@ if (mapping_sheet != "") {
     googlesheets4::sheet_write(mutate(tab, across(everything(), as.character)), ss=mapping_sheet, sheet=name)
     message("sheet tab ", name, ": ", nrow(tab), " rows")
   })
+  ## generated tabs of earlier versions that are not written any more (e.g. 1_event_to_raw_sample, a
+  ## _pilots tab without rows); overrides typed there are already in event_overrides.tsv
+  stale <- setdiff(str_subset(googlesheets4::sheet_names(mapping_sheet), "^[1-4][a-z]?_"), names(tabs))
+  if (length(stale) > 0) {
+    googlesheets4::sheet_delete(mapping_sheet, stale)
+    message("removed old tab(s): ", paste(stale, collapse=", "))
+  }
+  ## tab order: as in tabs, after the tabs added by hand
+  own_tabs <- setdiff(googlesheets4::sheet_names(mapping_sheet), names(tabs))
+  prev <- if (length(own_tabs) > 0) tail(own_tabs, 1) else NULL
+  for (name in names(tabs)) {
+    if (is.null(prev)) googlesheets4::sheet_relocate(mapping_sheet, name, .before=1)
+    else googlesheets4::sheet_relocate(mapping_sheet, name, .after=prev)
+    prev <- name
+  }
 }

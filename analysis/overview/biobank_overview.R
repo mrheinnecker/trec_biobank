@@ -427,7 +427,31 @@ if (!file.exists(override_file)) {
   ), override_file)
   message("Created an empty override table: ", override_file)
 }
-event_overrides <- read_tsv(override_file, col_types=cols(.default=col_character()), comment="#") %>%
+## overrides typed into the mapping sheet (column override_event_id of the 1x_event_to_* tabs) are added
+## to event_overrides.tsv (sheet value wins); only when the sheets are refreshed. To remove an override,
+## delete its row in event_overrides.tsv (an empty cell in the sheet does not remove it).
+mapping_sheet <- Sys.getenv("OVERVIEW_MAPPING_SHEET", "")
+if (refresh_from_sheets && mapping_sheet != "") {
+  map_tabs <- googlesheets4::sheet_names(mapping_sheet) %>% str_subset("^1[a-z]?_event_to_")
+  from_sheet <- map_dfr(map_tabs, function(tb) {
+    t <- googlesheets4::read_sheet(mapping_sheet, sheet=tb, col_types="c")
+    if (!all(c("sample_type", "barcode", "override_event_id") %in% names(t))) return(tibble())
+    t %>% filter(!is.na(override_event_id), str_trim(override_event_id) != "") %>%
+      transmute(table=sample_type, id=barcode, event_id=str_trim(override_event_id),
+                note=paste("mapping sheet", tb, Sys.Date()))
+  })
+  current <- read_tsv(override_file, col_types=cols(.default=col_character()), comment="#")
+  if (nrow(from_sheet) == 0) from_sheet <- current[0, ]
+  new_ov <- from_sheet %>% anti_join(current, by=c("table", "id", "event_id"))
+  if (nrow(new_ov) > 0) {
+    header <- readLines(override_file) %>% keep(~str_starts(.x, "#"))
+    out <- bind_rows(anti_join(current, new_ov, by=c("table", "id")), new_ov)
+    writeLines(c("table\tid\tevent_id\tnote", header), override_file)
+    write_tsv(out, override_file, append=TRUE, na="")
+    message(nrow(new_ov), " new / changed overrides from the mapping sheet added to ", override_file)
+  }
+}
+event_overrides <-read_tsv(override_file, col_types=cols(.default=col_character()), comment="#") %>%
   filter(!is.na(id)) %>%
   mutate(across(everything(), str_trim))
 file.copy(override_file, ov_dir)
