@@ -29,8 +29,7 @@ for step in "${steps[@]}"; do
       ;;
     figure)
       echo "== biobank_overview_figure.R"
-      ## circlize prints a note for every label outside its track; hide those
-      run_r biobank_overview_figure.R 2>&1 | { grep -v -E "^Note: |^'[0-9]+'\.$|track$|^track '[0-9]+'\.$" || true; }
+      run_r biobank_overview_figure.R
       ;;
     sheet)
       [[ -z "${OVERVIEW_MAPPING_SHEET:-}" || -f "${TREC_GOOGLE_KEY:-}" ]] || { echo "Google key not found: ${TREC_GOOGLE_KEY:-}"; exit 1; }
