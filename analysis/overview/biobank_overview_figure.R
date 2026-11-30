@@ -530,6 +530,7 @@ e_clock_width <- 0.014                 # width of the clock ring
 e_clock_format <- "%b %Y"              # label of a month (strftime format)
 e_clock_year_fills <- c("grey35", "grey60", "grey80")   # ring segments: colour per year (recycled)
 e_legend_position <- radial_chain_legend_position
+e_legend_totals <- TRUE   # total number per entry next to the legend labels
 ## colours and legend: radial_chain_palette / colour_schemes / radial_chain_ring_titles in the colour
 ## section at the top
 ## palette of a scheme: the color column replaced by the scheme's column
@@ -559,7 +560,15 @@ legend_blocks_of <- function(pal, site_pal=site_palette) {
     })
   ) %>%
     map(function(b) {
-      b$pal <- b$pal %>% filter(!is.na(label)) %>% distinct(color, .keep_all=TRUE)
+      b$pal <- b$pal %>% filter(!is.na(label))
+      ## total per legend entry (rings 2-5: sum of the block sizes over all sites; entries with the
+      ## same colour summed), shown as a number column in the legend when e_legend_totals is TRUE
+      b$pal$n <- if ("key" %in% names(b$pal)) {
+        e_totals$n[match(b$pal$key, e_totals$key)]
+      } else NA_real_
+      b$pal <- b$pal %>%
+        group_by(color) %>% mutate(n=if (all(is.na(n))) NA_real_ else sum(n, na.rm=TRUE)) %>% ungroup() %>%
+        distinct(color, .keep_all=TRUE)
       if (!"repository" %in% names(b$pal)) b$pal$repository <- NA_character_
       b
     }) %>%
@@ -673,6 +682,12 @@ for (k in 1:4) {
     e_allocate(e_rings[[k + 1]], "to", "b") %>%
     select(-other)
 }
+
+## totals per block (key) for the legend
+e_totals <- bind_rows(e_rings[-1]) %>%
+  filter(!is_pass(block)) %>%
+  group_by(key=block) %>%
+  summarise(n=sum(size), .groups="drop")
 
 ## ---- drawing E ----
 e_all <- bind_rows(e_segments)
@@ -865,7 +880,7 @@ text_width_in <- function(x, size_pt, bold=FALSE) {
 e_legend_rows <- imap_dfr(e_legend_blocks, function(b, i) {
   bind_rows(
     tibble(block=i, kind="title", label=b$title),
-    b$pal %>% transmute(block=i, kind="entry", label, color, repository)
+    b$pal %>% transmute(block=i, kind="entry", label, color, repository, n)
   )
 })
 e_repositories <- repository_palette %>%
@@ -886,7 +901,12 @@ e_legend_rows <- bind_rows(
 x_box <- c(0, 0.13)
 x_label <- 0.2
 label_w <- max(text_width_in(e_legend_rows$label[e_legend_rows$kind == "entry"], e_text_pt), 0)
-x_symbol <- x_label + label_w * 1.08 + 0.15   # measured widths are a bit smaller than in the png
+## totals: right-aligned number column between the labels and the repository symbols
+e_legend_rows <- e_legend_rows %>%
+  mutate(n_label=if_else(kind == "entry" & !is.na(n) & e_legend_totals, prettyNum(round(n), big.mark=","), NA_character_))
+count_w <- max(text_width_in(na.omit(e_legend_rows$n_label), e_text_pt), 0)
+x_count <- x_label + label_w * 1.08 + if (count_w > 0) 0.15 + count_w * 1.08 else 0
+x_symbol <- x_count + 0.15   # measured widths are a bit smaller than in the png
 max_symbols <- max(c(0, lengths(str_split(na.omit(e_legend_rows$repository[e_legend_rows$kind == "entry"]), ";"))))
 e_legend_width <- max(
   x_symbol + max(max_symbols - 1, 0) * e_symbol_gap + 0.15,
@@ -929,6 +949,10 @@ e_legend_plot <- ggplot() +
   geom_text(
     data=filter(e_legend_rows, kind != "title"),
     aes(x=x_label, y=y, label=label), hjust=0, size=e_text_pt / .pt
+  ) +
+  geom_text(
+    data=filter(e_legend_rows, !is.na(n_label)),
+    aes(x=x_count, y=y, label=n_label), hjust=1, size=e_text_pt / .pt, color="grey25"
   ) +
   geom_point(data=legend_symbols, aes(x, y, shape=shape, fill=color), color="white", size=2.4, stroke=0.3) +
   scale_fill_identity() +
