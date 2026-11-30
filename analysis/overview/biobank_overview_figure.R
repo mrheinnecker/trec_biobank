@@ -75,18 +75,22 @@ ggsave_pdf <- function(filename, plot, ...) {
 ## label = text in the legend (NA = left out of the legend). The legend lists the entries in row
 ## order. Two entries with the same colour share one legend entry.
 
-## sites: site ring and site-coloured flows of all figures; the row order is the site order
+## sites: site ring and site-coloured flows; with site_order "palette" the row order is the site order
+## (clockwise from 12:00), here geographic: North Atlantic -> Baltic / North Sea -> NE Atlantic ->
+## Mediterranean from west to east; "chronological": in the order the sites were sampled (first
+## sampling event)
+site_order <- "chronological"
 site_palette <- tribble(
   ~key,           ~color,    ~label,
-  "Villefranche", "#DDCC77", NA,
-  "Iceland",      "#882255", NA,
-  "Roscoff",      "#332288", NA,
+  "Reykjavik",    "#882255", NA,
   "Tallinn",      "#4477AA", NA,
   "Kristineberg", "#66CCEE", NA,
+  "Roscoff",      "#332288", NA,
   "Bilbao",       "#228833", NA,
   "Vigo",         "#44AA99", NA,
   "Porto",        "#AA9933", NA,
   "Barcelona",    "#EE7733", NA,
+  "Villefranche", "#DDCC77", NA,
   "Naples",       "#CC6677", NA,
   "Athens",       "#AA3377", NA
 )
@@ -103,15 +107,81 @@ radial_chain_palette <- tribble(
   2,     "MetaB",    "#5AAE61", "metabarcoding",             "BioSamples",
   2,     "Chem fix", "#9970AB", "chemically fixed",          "BioSamples",
   2,     "EtOH",     "#DFC27D", "ethanol fixed",             "BioSamples",
-  3,     "Epon",     "#B2182B", "Epon",                      "BioSamples",
-  3,     "Lowicryl", "#EF8A62", "Lowicryl",                  "BioSamples",
-  4,     "V4V5 rRNA sequencing", "#1B7837", "V4V5 rRNA sequencing", "ENA",
+  3,     "Epon",     "#B2182B", "Epon",                      NA,             # repository still open
+  3,     "Lowicryl", "#EF8A62", "Lowicryl",                  NA,
+  4,     "V4V5 rDNA sequencing", "#1B7837", "V4V5 rDNA sequencing", "ENA",
   4,     "HiTT",     "#D94801", "HiTT (X-ray)",              "BioImageArchive",
   4,     "resin LM", "#FD8D3C", "resin LM",                  "BioImageArchive",
   4,     "cryo LM",  "#FDAE6B", "cryo LM",                   "BioImageArchive",
   5,     "TEM",      "#7F2704", "TEM",                       "BioImageArchive",
   5,     "SEM",      "#8C6D31", "SEM",                       "BioImageArchive",
   5,     "ExM",      "#35978F", "ExM",                       "BioImageArchive"
+)
+## colour schemes for the blocks of rings 2-5: one column per scheme (key as above). The figure uses
+## colour_scheme ("default" = the color column above; env OVERVIEW_COLOUR_SCHEME overrides it);
+## colour_scheme_previews: block schemes that are also drawn into the run folder to compare them
+## (combined with site_scheme_previews, see the site schemes below; character(0) = no previews):
+## biobank_overview_radial_chain_<block scheme>__sites_<site scheme>.png
+##   rings:     one colour family per ring (palette 1 of the inspiration images): samples blue,
+##              blocks red, scans / datasets orange-yellow, images green
+##   rings_alt: the same idea in other families: samples teal-green, blocks purple, scans pink,
+##              images blue
+##   pastel:    one family per ring from the pastel palettes (palette 2): samples blue,
+##              blocks magenta, scans green, images red
+##   lineage:   one family per sample line, dark (sample) to light (images): HPF -> blocks ->
+##              HiTT / resin LM / TEM blue, PF / WM -> cryo LM teal, MetaB -> sequencing green,
+##              chem fix -> SEM / ExM purple, EtOH yellow
+colour_scheme <- "lineage"
+if (Sys.getenv("OVERVIEW_COLOUR_SCHEME") != "") colour_scheme <- Sys.getenv("OVERVIEW_COLOUR_SCHEME")
+colour_scheme_previews <- character(0)
+colour_schemes <- tribble(
+  ~key,                   ~rings,    ~rings_alt, ~pastel,   ~lineage,
+  "HPF",                  "#156b8a", "#1c7873",  "#5585B5", "#08306B",
+  "cryo PF",              "#1887ab", "#27958f",  "#53A8B6", "#1c7873",
+  "cryo WM",              "#5d9db9", "#4eaaa6",  "#79C2D0", "#4eaaa6",
+  "MetaB",                "#3f5d82", "#237f5d",  "#769FCD", "#237f5d",
+  "Chem fix",             "#4f73a1", "#359d73",  "#878ECD", "#704776",
+  "EtOH",                 "#728fb4", "#6fb293",  "#B9BBDF", "#f0be39",
+  "Epon",                 "#ac1917", "#704776",  "#8B2F97", "#2171B5",
+  "Lowicryl",             "#e54a50", "#926ca0",  "#CF56A1", "#4292C6",
+  "V4V5 rDNA sequencing", "#c0982b", "#aa3653",  "#3B5F41", "#93ae55",
+  "HiTT",                 "#b75420", "#a15284",  "#66A96B", "#6BAED6",
+  "resin LM",             "#e46828", "#c867a5",  "#709053", "#9ECAE1",
+  "cryo LM",              "#ea8553", "#d386b7",  "#98E19A", "#6fb293",
+  "TEM",                  "#237f5d", "#156b8a",  "#971549", "#C6DBEF",
+  "SEM",                  "#768b45", "#1887ab",  "#CF455C", "#8c5792",
+  "ExM",                  "#27958f", "#5d9db9",  "#FF9898", "#b881b1"
+)
+## colour schemes for the sites (site ring and the flows): one column per scheme (key as in
+## site_palette). The figure uses site_colour_scheme ("default" = the color column of site_palette;
+## env OVERVIEW_SITE_SCHEME overrides it); site_scheme_previews: site schemes drawn for comparison.
+## The geographic schemes group the seas: Mediterranean warm (Villefranche, Barcelona, Naples, Athens),
+## NE Atlantic blue (Roscoff, Bilbao, Vigo, Porto), North Sea / Baltic green (Kristineberg, Tallinn),
+## Reykjavik on its own (grey / purple).
+##   geo:        from palette 1 of the inspiration images: Mediterranean yellow-orange-red
+##   geo_pastel: from palette 2: Mediterranean pink-red-purple, softer blues and greens
+##   geo_muted:  earthy, less saturated (sand to terracotta, slate blues, sea greens), so that the
+##               block colours stand out more against the flows
+site_colour_scheme <- "geo_muted"
+if (Sys.getenv("OVERVIEW_SITE_SCHEME") != "") site_colour_scheme <- Sys.getenv("OVERVIEW_SITE_SCHEME")
+site_scheme_previews <- character(0)
+site_colour_schemes <- tribble(
+  ~key,           ~geo,      ~geo_pastel, ~geo_muted,
+  ## Mediterranean
+  "Villefranche", "#e46828", "#CF455C",   "#D9822B",
+  "Barcelona",    "#f0be39", "#FF9898",   "#E3B23C",
+  "Naples",       "#d70e17", "#971549",   "#C0582D",
+  "Athens",       "#ac1917", "#8B2F97",   "#9E3D22",
+  ## NE Atlantic
+  "Roscoff",      "#3f5d82", "#5585B5",   "#2E5A87",
+  "Bilbao",       "#4f73a1", "#769FCD",   "#4A7BA7",
+  "Vigo",         "#156b8a", "#53A8B6",   "#6C9BC2",
+  "Porto",        "#5d9db9", "#79C2D0",   "#93B8D8",
+  ## North Sea / Baltic
+  "Kristineberg", "#359d73", "#66A96B",   "#4F8F80",
+  "Tallinn",      "#237f5d", "#3B5F41",   "#2F6B5E",
+  ## North Atlantic
+  "Reykjavik",    "#704776", "#52616B",   "#8A9BA8"
 )
 ## repositories: symbol (filled point shape: 21 circle, 22 square, 23 diamond, 24 triangle up,
 ## 25 triangle down), colour and the text in the repository key; the key lists them in row order
@@ -158,9 +228,9 @@ site_levels <- names(site_colors)
 
 drop_markers <- c("trashed", "missing")
 ## site names of 1_samplings (Country) -> names in the figure (keys of site_palette)
-site_rename <- c(Reykjavik="Iceland")
+site_rename <- c()   # e.g. c(Reykjavik="Iceland"); empty = names as in the sheet
 ## block name of the sequencing datasets (key in radial_chain_palette)
-seq_block <- "V4V5 rRNA sequencing"
+seq_block <- "V4V5 rDNA sequencing"
 
 read_tab <- function(tab) {
   t <- read_tsv(file.path(in_dir, paste0(tab, ".tsv")), col_types=cols(.default=col_character()),
@@ -182,12 +252,25 @@ keep_linked <- function(child, key, parent_keys, label, id=key) {
 }
 
 ## events (ring 1)
+## date of an event from its id (event_2023-03-27T..., Vigo_central_2025-07-08_..., VSM_20200914_MD)
+event_date <- function(id) {
+  coalesce(
+    as.Date(str_extract(id, "\\d{4}-\\d{2}-\\d{2}")),
+    as.Date(str_extract(id, "(?<!\\d)(19|20)\\d{6}(?!\\d)"), format="%Y%m%d")
+  )
+}
 events <- read_tab("1_samplings") %>%
   filter(!is.na(event_id)) %>%
-  transmute(event_id, site=recode(Country, !!!site_rename))
+  transmute(event_id, site=if (length(site_rename)) recode(Country, !!!site_rename) else Country, date=event_date(event_id))
+if (any(is.na(events$date))) warning("events without a date in the id: ", paste(events$event_id[is.na(events$date)], collapse=", "))
 unknown_sites <- setdiff(events$site, site_levels)
 if (length(unknown_sites) > 0) warning("sites not in site_palette (left out): ", paste(unknown_sites, collapse=", "))
 events <- filter(events, site %in% site_levels)
+if (site_order == "chronological") {
+  first_date <- events %>% group_by(site) %>% summarise(first=min(date, na.rm=TRUE), .groups="drop")
+  site_levels <- first_date$site[order(first_date$first)]
+  message("site order: ", paste(site_levels, collapse=", "))
+}
 
 ## raw samples (ring 2): uid = one per row; alt_id = second name the layers below may use
 ## (HPF: sample_name, used by cryo LM; chem fix: barcode)
@@ -439,22 +522,49 @@ e_label_min <- c(`2`=4, `3`=4, `4`=4, `5`=4)  # rings 2-5: count inside blocks a
 e_site_label_min <- 20                 # ring 1: name + event count inside sites at least this wide, else inside the ring (towards the centre)
 e_site_label_count <- TRUE             # ring 1: show the number of events under the site name
 e_margin <- 0.04                       # space around the outer ring (no labels outside any more)
+## clock: thin ring just inside the site ring with the year / month of the sampling events of each site
+## (each site arc split by month, in proportion to its events); FALSE = the totals in the centre instead
+e_clock <- TRUE
+e_clock_gap <- 0.004                   # gap between the clock ring and the site ring
+e_clock_width <- 0.014                 # width of the clock ring
+e_clock_format <- "%b %Y"              # label of a month (strftime format)
+e_clock_year_fills <- c("grey35", "grey60", "grey80")   # ring segments: colour per year (recycled)
 e_legend_position <- radial_chain_legend_position
-## colours and legend: radial_chain_palette / radial_chain_ring_titles in the colour section at the top
-e_block_colors <- palette_colors(radial_chain_palette)
+## colours and legend: radial_chain_palette / colour_schemes / radial_chain_ring_titles in the colour
+## section at the top
+## palette of a scheme: the color column replaced by the scheme's column
+scheme_palette <- function(scheme) {
+  if (scheme == "default") return(radial_chain_palette)
+  if (!scheme %in% names(colour_schemes)) stop("colour scheme not in colour_schemes: ", scheme)
+  radial_chain_palette %>%
+    left_join(colour_schemes %>% select(key, scheme_color=all_of(scheme)), by="key") %>%
+    mutate(color=coalesce(scheme_color, color)) %>%
+    select(-scheme_color)
+}
 ## legend blocks: list of (title, entries with color + label), sites first if wanted, then ring 2-5
-e_legend_blocks <- c(
-  if (radial_chain_legend_sites) list(list(title=radial_chain_sites_title, pal=site_palette)),
-  map(names(radial_chain_ring_titles), function(r) {
-    list(title=radial_chain_ring_titles[[r]], pal=filter(radial_chain_palette, ring == as.numeric(r)))
-  })
-) %>%
-  map(function(b) {
-    b$pal <- b$pal %>% filter(!is.na(label)) %>% distinct(color, .keep_all=TRUE)
-    if (!"repository" %in% names(b$pal)) b$pal$repository <- NA_character_
-    b
-  }) %>%
-  keep(~nrow(.x$pal) > 0)
+## site palette of a scheme: the color column of site_palette replaced by the scheme's column
+site_scheme_palette <- function(scheme) {
+  if (scheme == "default") return(site_palette)
+  if (!scheme %in% names(site_colour_schemes)) stop("site colour scheme not in site_colour_schemes: ", scheme)
+  site_palette %>%
+    left_join(site_colour_schemes %>% select(key, scheme_color=all_of(scheme)), by="key") %>%
+    mutate(color=coalesce(scheme_color, color)) %>%
+    select(-scheme_color)
+}
+legend_blocks_of <- function(pal, site_pal=site_palette) {
+  c(
+    if (radial_chain_legend_sites) list(list(title=radial_chain_sites_title, pal=site_pal)),
+    map(names(radial_chain_ring_titles), function(r) {
+      list(title=radial_chain_ring_titles[[r]], pal=filter(pal, ring == as.numeric(r)))
+    })
+  ) %>%
+    map(function(b) {
+      b$pal <- b$pal %>% filter(!is.na(label)) %>% distinct(color, .keep_all=TRUE)
+      if (!"repository" %in% names(b$pal)) b$pal$repository <- NA_character_
+      b
+    }) %>%
+    keep(~nrow(.x$pal) > 0)
+}
 
 ## ---- layout E ----
 e_segments <- map(segments_site, ~mutate(filter(.x, site %in% site_levels), site=as.character(site)))
@@ -601,9 +711,12 @@ e_flow_polygons <- e_all %>%
       to_xy(rev(right[1] + (right[2] - right[1]) * s), rev(r)),
       arc_xy(right[1], left[1], r_from)
     ) %>%
-      mutate(id=paste("e", flow$flow_id), fill=site_colors[flow$site])
+      mutate(id=paste("e", flow$flow_id), site=flow$site)
   })
 
+## blocks, labels and legend in the colours of one scheme, saved as <file_stem>.png / .pdf
+draw_e <- function(e_block_colors, e_legend_blocks, file_stem, site_colors) {
+e_flow_polygons <- mutate(e_flow_polygons, fill=site_colors[site])
 e_blocks <- imap_dfr(e_rings, function(blocks, k) {
   blocks %>%
     filter(!is_pass(block)) %>%
@@ -630,10 +743,13 @@ e_labels <- bind_rows(
       label=case_when(
         !e_site_label_count ~ block,
         wide ~ paste0(block, "\n", size),
+        e_clock ~ block,
         TRUE ~ paste0(block, " (", size, ")")
       ),
-      ## narrow sites: label on the inner side of the ring, pointing to the centre
-      r_text=if_else(wide, (r_inner + r_outer) / 2, r_inner - 0.012), radial=!wide, inward=!wide
+      ## narrow sites: radial; with the clock inside the ring, name only, otherwise on the inner side of
+      ## the ring pointing to the centre
+      r_text=case_when(wide | e_clock ~ (r_inner + r_outer) / 2, TRUE ~ r_inner - 0.012),
+      radial=!wide, inward=!wide & !e_clock
     ) %>%
     select(-wide),
   ## rings 2-5: count inside wide blocks
@@ -647,10 +763,40 @@ e_labels <- bind_rows(
     y=to_xy(mid, r_text)$y,
     angle=if_else(radial, radial_angle(mid), tangential_angle(mid)),
     inward=coalesce(inward, FALSE),
-    hjust=case_when(!radial ~ 0.5, inward ~ if_else(mid < 180, 1, 0), TRUE ~ if_else(mid < 180, 0, 1)),
-    color=if_else(!radial & is_dark(fill), "white", "black"),
-    size=if_else(ring == 1, 1.8, 1.6),
+    hjust=case_when(!radial | (ring == 1 & e_clock) ~ 0.5, inward ~ if_else(mid < 180, 1, 0), TRUE ~ if_else(mid < 180, 0, 1)),
+    color=if_else((!radial | (ring == 1 & e_clock)) & is_dark(fill), "white", "black"),
+    size=case_when(ring == 1 & radial ~ 1.5, ring == 1 ~ 1.8, TRUE ~ 1.6),
     fontface="plain"
+  )
+
+## clock ring: each site arc split by month (in time order, in proportion to the events of the month)
+clock_r <- e_radii[[1]][1] - e_clock_gap - c(e_clock_width, 0)
+clock <- events %>%
+  mutate(month=floor_date(date, "month")) %>%
+  count(site, month, name="n") %>%
+  inner_join(e_rings[[1]] %>% select(site, s_start=start, s_end=end), by="site") %>%
+  arrange(site, month) %>%
+  group_by(site) %>%
+  mutate(
+    start=s_start + (s_end - s_start) * lag(cumsum(n), default=0) / sum(n),
+    end=s_start + (s_end - s_start) * cumsum(n) / sum(n)
+  ) %>%
+  ungroup() %>%
+  mutate(
+    id=paste("clock", row_number()),
+    year=as.integer(format(month, "%Y")),
+    fill=e_clock_year_fills[(year - min(year)) %% length(e_clock_year_fills) + 1],
+    mid=((start + end) / 2) %% 360,
+    label=format(month, e_clock_format)
+  )
+clock_polygons <- clock %>% rowwise() %>% reframe(id, fill, block_poly(start, end, clock_r))
+## labels pointing to the centre, starting just inside the clock ring
+clock_labels <- clock %>%
+  mutate(
+    x=to_xy(mid, clock_r[1] - 0.006)$x,
+    y=to_xy(mid, clock_r[1] - 0.006)$y,
+    angle=radial_angle(mid),
+    hjust=if_else(mid < 180, 1, 0)
   )
 
 e_plot <- ggplot() +
@@ -661,7 +807,10 @@ e_plot <- ggplot() +
     aes(x, y, label=label, angle=angle, hjust=hjust, color=color, size=size, fontface=fontface),
     lineheight=0.85
   ) +
-  annotate(
+  {if (e_clock) list(
+    geom_polygon(data=clock_polygons, aes(x, y, group=id, fill=fill), color="white", linewidth=0.15),
+    geom_text(data=clock_labels, aes(x, y, label=label, angle=angle, hjust=hjust), size=1.5, color="grey20")
+  ) else annotate(
     "text", 0, 0, size=2.2, lineheight=0.95,
     label=paste0(
       sum(ring1$size), " events\n",
@@ -669,7 +818,7 @@ e_plot <- ggplot() +
       format(n_images, big.mark=","), " images\n",
       format(n_seq, big.mark=","), " sequencing datasets"
     )
-  ) +
+  )} +
   scale_fill_identity() +
   scale_color_identity() +
   scale_size_identity() +
@@ -796,8 +945,23 @@ if (e_legend_position != "none" && length(e_legend_blocks) > 0) {
   e_figure <- e_plot
 }
 
-ggsave(file.path(plot_dir, "biobank_overview_radial_chain.png"), e_figure, width=e_width, height=e_fig_height, dpi=400, bg="white")
-ggsave_pdf(file.path(plot_dir, "biobank_overview_radial_chain.pdf"), e_figure, width=e_width, height=e_fig_height)
+ggsave(file.path(plot_dir, paste0(file_stem, ".png")), e_figure, width=e_width, height=e_fig_height, dpi=400, bg="white")
+ggsave_pdf(file.path(plot_dir, paste0(file_stem, ".pdf")), e_figure, width=e_width, height=e_fig_height)
+}
+
+## the figure in colour_scheme / site_colour_scheme, and every combination of colour_scheme_previews
+## and site_scheme_previews for comparison
+draw_scheme <- function(block_scheme, site_scheme, file_stem) {
+  pal <- scheme_palette(block_scheme)
+  site_pal <- site_scheme_palette(site_scheme)
+  draw_e(palette_colors(pal), legend_blocks_of(pal, site_pal), file_stem, palette_colors(site_pal))
+}
+draw_scheme(colour_scheme, site_colour_scheme, "biobank_overview_radial_chain")
+previews <- expand_grid(block=colour_scheme_previews, site=site_scheme_previews) %>%
+  filter(!(block == colour_scheme & site == site_colour_scheme))
+pwalk(previews, function(block, site) {
+  draw_scheme(block, site, paste0("biobank_overview_radial_chain_", block, "__sites_", site))
+})
 
 ## rows left out (no parent) and the flows of the figure (counts per site and path)
 write_tsv(unlinked, file.path(plot_dir, "unlinked_rows.tsv"), na="")
