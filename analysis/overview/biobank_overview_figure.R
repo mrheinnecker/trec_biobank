@@ -7,6 +7,93 @@
 
 library(tidyverse)
 
+## =================================================================================================
+## ---- COLOURS AND LEGEND LABELS: edit here -------------------------------------------------------
+## =================================================================================================
+## Everything you see in the figure (colours, legend texts, titles, site names) is set in this section.
+## Columns: key = name in the data (do not change), color = fill colour, label = text in the legend
+## (NA = left out of the legend). The legend lists the entries in row order; two entries with the same
+## colour share one legend entry.
+
+## -- sites: colour of the site ring and of the flows coming out of a site
+## (with site_order "palette" the row order is also the order around the circle, clockwise from 12:00;
+## "chronological" = in the order the sites were sampled)
+site_order <- "chronological"
+site_palette <- tribble(
+  ~key,           ~color,    ~label,
+  ## North Atlantic
+  "Reykjavik",    "#8A9BA8", NA,
+  ## Baltic / North Sea
+  "Tallinn",      "#2F6B5E", NA,
+  "Kristineberg", "#4F8F80", NA,
+  ## NE Atlantic
+  "Roscoff",      "#2E5A87", NA,
+  "Bilbao",       "#4A7BA7", NA,
+  "Vigo",         "#6C9BC2", NA,
+  "Porto",        "#93B8D8", NA,
+  ## Mediterranean
+  "Barcelona",    "#E3B23C", NA,
+  "Villefranche", "#D9822B", NA,
+  "Naples",       "#C0582D", NA,
+  "Athens",       "#9E3D22", NA
+)
+## site names as written in the sheet (1_samplings, Country) -> name in the figure, e.g.
+## c(Reykjavik="Iceland"); a new name also needs a row in site_palette. Empty = names as in the sheet.
+site_rename <- c()
+
+## -- blocks of rings 2-5: colour, legend text, legend block (ring) and repository symbol(s)
+## (repository: several separated by ";", NA = no symbol; symbols in repository_palette below)
+radial_chain_palette <- tribble(
+  ~ring, ~key,                   ~color,    ~label,                 ~repository,
+  2,     "HPF",                  "#5585B5", "HPF",                  "BioSamples",
+  2,     "cryo PF",              "#79C2D0", "plunge frozen (PF)",   "BioSamples",
+  2,     "cryo WM",              "#53A8B6", "waffle method (WM)",   "BioSamples",
+  2,     "MetaB",                "#C7E78B", "fresh-frozen PC-membrane",        "BioSamples",
+  2,     "Chem fix",             "#BBE4E9", "PFA/GA fixed",     "BioSamples",
+  2,     "EtOH",                 "#709053", "ethanol fixed",        "BioSamples",
+  3,     "Epon",                 "gray30", "Epon",                 NA,             # repository still open
+  3,     "Lowicryl",             "gray70", "Lowicryl",             NA,
+  4,     "V4V5 rDNA sequencing", "#93ae55", "V4V5 rDNA sequencing", "ENA",
+  4,     "HiTT",                 "#062925", "HiTT (X-ray)",         "BioImageArchive",
+  4,     "resin LM",             "#044A42", "resin LM",             "BioImageArchive",
+  4,     "cryo LM",              "#3A918B", "cryo LM",              "BioImageArchive",
+  5,     "TEM",                  "#CF56A1", "TEM",                  "BioImageArchive",
+  5,     "SEM",                  "#511E7B", "SEM",                  "BioImageArchive",
+  5,     "ExM",                  "#FCB2BF", "ExM",                  "BioImageArchive"
+)
+
+## -- legend titles: one legend block per ring (key = ring number)
+radial_chain_ring_titles <- c(
+  `2`="raw sample",
+  `3`="resin blocks",
+  `4`="overview scan/dataset",
+  `5`="images"
+)
+
+## -- repositories: symbol (filled point shape: 21 circle, 22 square, 23 diamond, 24 triangle up,
+## 25 triangle down), colour and text in the repository key (listed in row order)
+repository_palette <- tribble(
+  ~repository,       ~shape, ~color,    ~label,
+  "BioSamples",      21,     "#4D4D4D", "BioSamples",
+  "ENA",             24,     "#E69F00", "ENA",
+  "BioImageArchive", 22,     "#0072B2", "BioImageArchive"
+)
+repository_legend_title <- "repository"
+
+## -- legend options
+radial_chain_legend_position <- "right"   # "right" (next to the circle) or "none"
+radial_chain_legend_sites <- FALSE        # list the sites as a first legend block (with this title)
+radial_chain_sites_title <- "site"
+e_legend_totals <- TRUE                   # total number per entry next to the legend labels
+
+## -- clock ring (year / month of the samplings inside the site ring)
+e_clock_format <- "%b %Y"                                # month label (strftime format, e.g. "%m/%y")
+e_clock_year_fills <- c("grey35", "grey60", "grey80")    # ring segment colour per year (recycled)
+
+## =================================================================================================
+## ---- end of the edit section ----------------------------------------------------------------------
+## =================================================================================================
+
 ## ---- run folder ----
 ## data locations: analysis/paths.R (<data_root>/analysis/overview)
 local({
@@ -68,70 +155,20 @@ ggsave_pdf <- function(filename, plot, ...) {
   )
 }
 
-## =================================================================================================
-## ---- COLOURS AND LEGEND LABELS: edit here -------------------------------------------------------
-## =================================================================================================
-## One row per element: key = name in the data (do not change), color = fill colour,
-## label = text in the legend (NA = left out of the legend). The legend lists the entries in row
-## order. Two entries with the same colour share one legend entry.
 
-## sites: site ring and site-coloured flows; with site_order "palette" the row order is the site order
-## (clockwise from 12:00), here geographic: North Atlantic -> Baltic / North Sea -> NE Atlantic ->
-## Mediterranean from west to east; "chronological": in the order the sites were sampled (first
-## sampling event)
-site_order <- "chronological"
-site_palette <- tribble(
-  ~key,           ~color,    ~label,
-  "Reykjavik",    "#882255", NA,
-  "Tallinn",      "#4477AA", NA,
-  "Kristineberg", "#66CCEE", NA,
-  "Roscoff",      "#332288", NA,
-  "Bilbao",       "#228833", NA,
-  "Vigo",         "#44AA99", NA,
-  "Porto",        "#AA9933", NA,
-  "Barcelona",    "#EE7733", NA,
-  "Villefranche", "#DDCC77", NA,
-  "Naples",       "#CC6677", NA,
-  "Athens",       "#AA3377", NA
-)
-
-## blocks of rings 2-5 (key = block name in the data, do not change);
-## ring = legend block the entry is listed in (titles in radial_chain_ring_titles);
-## repository = where the samples / data end up, shown as symbol(s) next to the legend entry
-## (several separated by ";", NA = no symbol; symbols in repository_palette)
-radial_chain_palette <- tribble(
-  ~ring, ~key,       ~color,    ~label,                      ~repository,
-  2,     "HPF",      "#2166AC", "HPF",                       "BioSamples",
-  2,     "cryo PF",  "#4393C3", "plunge frozen (PF)",        "BioSamples",
-  2,     "cryo WM",  "#92C5DE", "waffle method (WM)",        "BioSamples",
-  2,     "MetaB",    "#5AAE61", "metabarcoding",             "BioSamples",
-  2,     "Chem fix", "#9970AB", "chemically fixed",          "BioSamples",
-  2,     "EtOH",     "#DFC27D", "ethanol fixed",             "BioSamples",
-  3,     "Epon",     "#B2182B", "Epon",                      NA,             # repository still open
-  3,     "Lowicryl", "#EF8A62", "Lowicryl",                  NA,
-  4,     "V4V5 rDNA sequencing", "#1B7837", "V4V5 rDNA sequencing", "ENA",
-  4,     "HiTT",     "#D94801", "HiTT (X-ray)",              "BioImageArchive",
-  4,     "resin LM", "#FD8D3C", "resin LM",                  "BioImageArchive",
-  4,     "cryo LM",  "#FDAE6B", "cryo LM",                   "BioImageArchive",
-  5,     "TEM",      "#7F2704", "TEM",                       "BioImageArchive",
-  5,     "SEM",      "#8C6D31", "SEM",                       "BioImageArchive",
-  5,     "ExM",      "#35978F", "ExM",                       "BioImageArchive"
-)
-## colour schemes for the blocks of rings 2-5: one column per scheme (key as above). The figure uses
-## colour_scheme ("default" = the color column above; env OVERVIEW_COLOUR_SCHEME overrides it);
-## colour_scheme_previews: block schemes that are also drawn into the run folder to compare them
-## (combined with site_scheme_previews, see the site schemes below; character(0) = no previews):
-## biobank_overview_radial_chain_<block scheme>__sites_<site scheme>.png
-##   rings:     one colour family per ring (palette 1 of the inspiration images): samples blue,
-##              blocks red, scans / datasets orange-yellow, images green
-##   rings_alt: the same idea in other families: samples teal-green, blocks purple, scans pink,
-##              images blue
-##   pastel:    one family per ring from the pastel palettes (palette 2): samples blue,
-##              blocks magenta, scans green, images red
-##   lineage:   one family per sample line, dark (sample) to light (images): HPF -> blocks ->
-##              HiTT / resin LM / TEM blue, PF / WM -> cryo LM teal, MetaB -> sequencing green,
-##              chem fix -> SEM / ExM purple, EtOH yellow
-colour_scheme <- "lineage"
+## ---- optional: alternative colour schemes (for trying out colours, not needed otherwise) ----------
+## One column per scheme; a scheme replaces the colours of the edit section at the top for the keys it
+## lists. colour_scheme / site_colour_scheme = scheme used for the figure ("default" = the colours at
+## the top; env OVERVIEW_COLOUR_SCHEME / OVERVIEW_SITE_SCHEME override them).
+## *_previews: schemes that are additionally drawn into the run folder to compare them (all
+## combinations, biobank_overview_radial_chain_<block scheme>__sites_<site scheme>.png; character(0) =
+## no previews).
+##   rings:     one colour family per ring: samples blue, blocks red, scans orange-yellow, images green
+##   rings_alt: samples teal-green, blocks purple, scans pink, images blue
+##   pastel:    samples blue, blocks magenta, scans green, images red
+##   lineage:   one family per sample line, dark (sample) to light (images) (= the colours at the top)
+##   geo / geo_pastel / geo_muted: sites grouped by sea (geo_muted = the site colours at the top)
+colour_scheme <- "default"
 if (Sys.getenv("OVERVIEW_COLOUR_SCHEME") != "") colour_scheme <- Sys.getenv("OVERVIEW_COLOUR_SCHEME")
 colour_scheme_previews <- character(0)
 colour_schemes <- tribble(
@@ -152,60 +189,23 @@ colour_schemes <- tribble(
   "SEM",                  "#768b45", "#1887ab",  "#CF455C", "#8c5792",
   "ExM",                  "#27958f", "#5d9db9",  "#FF9898", "#b881b1"
 )
-## colour schemes for the sites (site ring and the flows): one column per scheme (key as in
-## site_palette). The figure uses site_colour_scheme ("default" = the color column of site_palette;
-## env OVERVIEW_SITE_SCHEME overrides it); site_scheme_previews: site schemes drawn for comparison.
-## The geographic schemes group the seas: Mediterranean warm (Villefranche, Barcelona, Naples, Athens),
-## NE Atlantic blue (Roscoff, Bilbao, Vigo, Porto), North Sea / Baltic green (Kristineberg, Tallinn),
-## Reykjavik on its own (grey / purple).
-##   geo:        from palette 1 of the inspiration images: Mediterranean yellow-orange-red
-##   geo_pastel: from palette 2: Mediterranean pink-red-purple, softer blues and greens
-##   geo_muted:  earthy, less saturated (sand to terracotta, slate blues, sea greens), so that the
-##               block colours stand out more against the flows
-site_colour_scheme <- "geo_muted"
+site_colour_scheme <- "default"
 if (Sys.getenv("OVERVIEW_SITE_SCHEME") != "") site_colour_scheme <- Sys.getenv("OVERVIEW_SITE_SCHEME")
 site_scheme_previews <- character(0)
 site_colour_schemes <- tribble(
   ~key,           ~geo,      ~geo_pastel, ~geo_muted,
-  ## Mediterranean
   "Villefranche", "#e46828", "#CF455C",   "#D9822B",
   "Barcelona",    "#f0be39", "#FF9898",   "#E3B23C",
   "Naples",       "#d70e17", "#971549",   "#C0582D",
   "Athens",       "#ac1917", "#8B2F97",   "#9E3D22",
-  ## NE Atlantic
   "Roscoff",      "#3f5d82", "#5585B5",   "#2E5A87",
   "Bilbao",       "#4f73a1", "#769FCD",   "#4A7BA7",
   "Vigo",         "#156b8a", "#53A8B6",   "#6C9BC2",
   "Porto",        "#5d9db9", "#79C2D0",   "#93B8D8",
-  ## North Sea / Baltic
   "Kristineberg", "#359d73", "#66A96B",   "#4F8F80",
   "Tallinn",      "#237f5d", "#3B5F41",   "#2F6B5E",
-  ## North Atlantic
   "Reykjavik",    "#704776", "#52616B",   "#8A9BA8"
 )
-## repositories: symbol (filled point shape: 21 circle, 22 square, 23 diamond, 24 triangle up,
-## 25 triangle down), colour and the text in the repository key; the key lists them in row order
-repository_palette <- tribble(
-  ~repository,       ~shape, ~color,    ~label,
-  "BioSamples",      21,     "#4D4D4D", "BioSamples",
-  "ENA",             24,     "#E69F00", "ENA",
-  "BioImageArchive", 22,     "#0072B2", "BioImageArchive"
-)
-repository_legend_title <- "repository"
-## legend: one block per ring, from inside to outside, with these titles
-radial_chain_ring_titles <- c(
-  `2`="raw sample",
-  `3`="resin blocks",
-  `4`="overview scan/dataset",
-  `5`="images"
-)
-## legend: "right" (drawn next to the circle, with the repository symbols) or "none"; whether the
-## sites are listed too (as a first block with this title)
-radial_chain_legend_position <- "right"
-radial_chain_legend_sites <- FALSE
-radial_chain_sites_title <- "site"
-
-## =================================================================================================
 
 palette_colors <- function(pal) deframe(select(pal, key, color))
 
@@ -227,8 +227,6 @@ site_levels <- names(site_colors)
 ## out too (with everything below them) and listed in unlinked_rows.tsv of the run folder.
 
 drop_markers <- c("trashed", "missing")
-## site names of 1_samplings (Country) -> names in the figure (keys of site_palette)
-site_rename <- c()   # e.g. c(Reykjavik="Iceland"); empty = names as in the sheet
 ## block name of the sequencing datasets (key in radial_chain_palette)
 seq_block <- "V4V5 rDNA sequencing"
 
@@ -527,12 +525,8 @@ e_margin <- 0.04                       # space around the outer ring (no labels 
 e_clock <- TRUE
 e_clock_gap <- 0.004                   # gap between the clock ring and the site ring
 e_clock_width <- 0.014                 # width of the clock ring
-e_clock_format <- "%b %Y"              # label of a month (strftime format)
-e_clock_year_fills <- c("grey35", "grey60", "grey80")   # ring segments: colour per year (recycled)
 e_legend_position <- radial_chain_legend_position
-e_legend_totals <- TRUE   # total number per entry next to the legend labels
-## colours and legend: radial_chain_palette / colour_schemes / radial_chain_ring_titles in the colour
-## section at the top
+## colours, legend labels, clock format: edit section at the top
 ## palette of a scheme: the color column replaced by the scheme's column
 scheme_palette <- function(scheme) {
   if (scheme == "default") return(radial_chain_palette)
