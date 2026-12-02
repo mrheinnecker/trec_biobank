@@ -45,7 +45,9 @@ trec_paths <- local({
 
 ## newest run folder of a module that contains `file` (e.g. the metab table that tem/13 needs)
 trec_latest_run <- function(runs_dir, file = NULL) {
-  runs <- sort(list.dirs(runs_dir, recursive = FALSE), decreasing = TRUE)
+  ## only dated run folders (<YYYYmmdd_HHMMSS>_...), not e.g. rstudio/ of interactive runs
+  runs <- list.dirs(runs_dir, recursive = FALSE)
+  runs <- sort(runs[grepl("^\\d{8}_\\d{6}", basename(runs))], decreasing = TRUE)
   if (!is.null(file)) runs <- runs[file.exists(file.path(runs, file))]
   if (length(runs) == 0) NA_character_ else runs[1]
 }

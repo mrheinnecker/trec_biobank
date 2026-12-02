@@ -14,7 +14,7 @@ cells (one strip of equal width per cell, as in the clustering heatmap), so the 
 and columns end at different heights. The cell images are reduced (same factor for all cells, so still
 true to scale) until the widest cell of every cluster fits its column; --tree_image_scale is the upper
 limit of that factor. Between tree and cells, as in the clustering heatmap of step 06:
-the metadata tracks (cluster, site, size_frac, sampling_time, life_status; legends on top) and the
+the metadata tracks (cluster, site, size_frac, sampling_time; legends on top) and the
 presence/absence of every organelle used for the clustering (rows grouped, label with % of cells),
 one strip per cell above the column with its image.
 
@@ -223,9 +223,9 @@ def hex_rgb(h):
     return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
 
 
-TRACKS = ["cluster", "site", "size_frac", "sampling_time", "life_status"]
+TRACKS = ["cluster", "site", "size_frac", "sampling_time"]
 TOP_TRACKS = ["cluster", "site", "size_frac", "sampling_time"]   # between tree and organelles
-BOTTOM_TRACKS = ["life_status"]                                  # below the organelles, above taxo_class
+BOTTOM_TRACKS = []   # tracks below the organelles, above taxo_class (e.g. "life_status")
 
 
 def render_tree(clusters, tiles, leaves, merges, colors, title, nm_per_px, header, annot=None,

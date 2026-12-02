@@ -341,7 +341,7 @@ p_sil_cells <- cells %>%
 
 save_plot(p_sil + p_sil_cells + plot_layout(widths = c(1, 1.6)), "clust_silhouette", 11, 4, opt$plot_dir)
 
-## ---- 2) heatmap: cells x features, dendrogram, cluster split, metadata on top ----
+## ---- 2) heatmap: cells x features, dendrogram, cluster split, metadata on top, taxo_class below ----
 ## features in the same groups as the other analyses: chloroplast, common, specific
 feat_group <- case_when(used_feats %in% chloro_feats ~ "chloroplast",
                         used_feats %in% common_feats ~ "common",
@@ -349,22 +349,43 @@ feat_group <- case_when(used_feats %in% chloro_feats ~ "chloroplast",
                         TRUE ~ "specific") %>%
   factor(c("chloroplast", "common", "specific", "undescribed"))
 
+## sizes: metadata / taxo_class tracks and organelle rows (the figure height follows from them)
+anno_size <- unit(4.5, "mm")
+heat_row_h <- unit(3.6, "mm")
+
+## taxonomic class where annotated (bottom track + coloured frame around the image in step 10)
+taxo <- dino %>% select(name, taxo_class) %>%
+  mutate(taxo_class = na_if(str_trim(as.character(taxo_class)), ""))
+taxo_lv <- sort(unique(na.omit(taxo$taxo_class)))
+taxo_pal <- setNames(c("#E41A1C", "#377EB8", "#984EA3", "#FF7F00", "#A65628", "#F781BF", "#4DAF4A")[seq_along(taxo_lv)], taxo_lv)
+## heatmap: only these taxonomic classes are shown, all others as NA (light grey)
+heat_taxo_keep <- c("Dinophysis", "Prorocentrum")
+cell_taxo <- taxo$taxo_class[match(cells$name, taxo$name)]
+cell_taxo[!cell_taxo %in% heat_taxo_keep] <- NA
+
 meta_palette <- function(x, pal) {
   lv <- sort(unique(na.omit(x)))
   setNames(scales::brewer_pal(palette = pal)(max(length(lv), 3))[seq_along(lv)], lv)
 }
+## cluster: one block per cluster with its name in it (no cluster legend, no titles above the tree);
+## the slices of column_split follow the tree from left to right = C1..Ck
 top_anno <- HeatmapAnnotation(
-  cluster       = cells$cluster,
+  cluster       = anno_block(gp = gpar(fill = unname(cluster_cols), col = NA), labels = levels(cells$cluster),
+                            labels_gp = gpar(col = "white", fontsize = 8, fontface = "bold"), height = anno_size),
   site          = cells$site,
   size_frac     = cells$size_frac,
   sampling_time = cells$sampling_time,
-  life_status   = cells$life_status,
-  col = list(cluster       = cluster_cols,
-             site          = meta_palette(cells$site, "Set2"),
+  ## (life_status not shown; it is still tested against the clusters, see meta_cols)
+  col = list(site          = meta_palette(cells$site, "Set2"),
              size_frac     = meta_palette(cells$size_frac, "Pastel1"),
-             sampling_time = meta_palette(cells$sampling_time, "Accent"),
-             life_status   = meta_palette(cells$life_status, "Greys")),
-  na_col = "white", annotation_name_side = "left", simple_anno_size = unit(3, "mm")
+             sampling_time = meta_palette(cells$sampling_time, "Accent")),
+  na_col = "white", annotation_name_side = "left", simple_anno_size = anno_size
+)
+## taxonomic class (where annotated) below the organelles, as in the tree figure of step 10
+bottom_anno <- HeatmapAnnotation(
+  taxo_class = cell_taxo, col = list(taxo_class = taxo_pal[heat_taxo_keep]),
+  na_col = "grey95", annotation_name_side = "left", simple_anno_size = anno_size,
+  annotation_legend_param = list(taxo_class = list(title = "taxo_class"))
 )
 ## prevalence of each feature on the right
 right_anno <- rowAnnotation(
@@ -375,16 +396,25 @@ ht <- Heatmap(t(mat), name = "organelle",
               col = c(`0` = "grey95", `1` = "#2b2b2b"),
               heatmap_legend_param = list(at = c(0, 1), labels = c("absent", "present")),
               cluster_columns = as.dendrogram(hc), column_split = k,
-              column_title = levels(cells$cluster), column_gap = unit(1, "mm"),
+              column_title = NULL, column_gap = unit(1, "mm"),
               column_dend_height = unit(2, "cm"),
-              cluster_rows = TRUE, clustering_distance_rows = "binary", row_split = feat_group,
-              row_title_rot = 0, row_names_gp = gpar(fontsize = 8),
-              show_column_names = FALSE,
-              top_annotation = top_anno, right_annotation = right_anno)
+              ## rows clustered within their group (same order as in the tree figure), dendrogram not shown
+              cluster_rows = TRUE, clustering_distance_rows = "binary", show_row_dend = FALSE,
+              row_split = feat_group,
+              row_title_rot = 0, row_title_gp = gpar(fontsize = 8), row_names_gp = gpar(fontsize = 7),
+              show_column_names = FALSE, height = length(used_feats) * heat_row_h,
+              top_annotation = top_anno, bottom_annotation = bottom_anno, right_annotation = right_anno)
+
+## figure height from the drawn heatmap (absolute sizes), at least high enough for the legends
+pdf(NULL)
+ht_size <- draw(ht, merge_legend = TRUE)
+heat_h_in <- convertHeight(ComplexHeatmap:::height(ht_size), "inch", valueOnly = TRUE)
+invisible(dev.off())
+heat_h_in <- max(heat_h_in + 0.3, 5)
 
 for (ext in c("pdf", "png")) {
-  if (ext == "pdf") pdf(file.path(opt$plot_dir, "clust_heatmap.pdf"), width = 14, height = 7)
-  else png(file.path(opt$plot_dir, "clust_heatmap.png"), width = 14, height = 7, units = "in", res = 300)
+  if (ext == "pdf") pdf(file.path(opt$plot_dir, "clust_heatmap.pdf"), width = 14, height = heat_h_in)
+  else png(file.path(opt$plot_dir, "clust_heatmap.png"), width = 14, height = heat_h_in, units = "in", res = 300)
   draw(ht, merge_legend = TRUE)
   dev.off()
 }
@@ -403,11 +433,6 @@ for (tr in names(track_palettes)) {
   tracks[[tr]] <- v
   tracks[[paste0(tr, "_color")]] <- unname(coalesce(track_palettes[[tr]][v], "#FFFFFF"))
 }
-## taxonomic class where annotated (bottom track + coloured frame around the image in step 10)
-taxo <- dino %>% select(name, taxo_class) %>%
-  mutate(taxo_class = na_if(str_trim(as.character(taxo_class)), ""))
-taxo_lv <- sort(unique(na.omit(taxo$taxo_class)))
-taxo_pal <- setNames(c("#E41A1C", "#377EB8", "#984EA3", "#FF7F00", "#A65628", "#F781BF", "#4DAF4A")[seq_along(taxo_lv)], taxo_lv)
 tracks <- tracks %>%
   left_join(taxo, by = "name") %>%
   mutate(taxo_class_color = unname(coalesce(taxo_pal[taxo_class], "#FFFFFF")))

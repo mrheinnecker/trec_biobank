@@ -29,11 +29,16 @@ use_features <- c(
   "starch", 
   "cryst_rich_RN", 
   "rhabdo", 
-  "core_vesic",  ## not sure?
+  #"core_vesic",  ## does not tell us much
   "lipid_drop" ## difficult to annotae, so noisy but could tell us function about energy storage
   #"SER_whorls" ## not sure?
   )
 include_undescribed <- TRUE    # also use the undescribed_<n> structures
+## organelle pairs that are not tested in 04 (and so not plotted in 05, not counted in the Bonferroni
+## correction): associations that come from the way we annotate, not from the cells
+exclude_pairs <- list(
+  c("retic_net", "cryst_rich_RN")   ## retic_net is set to 0 where cryst_rich_RN is 1 (load_dino_data)
+)
 min_feature_cells   <- 10      # features present in fewer cells are dropped before all analyses (04-09)
 
 ## nominal columns (some coded as numbers, but without order) -> treat as categorical
@@ -213,11 +218,10 @@ collection_cols <- c("name", "uri", "view", "grid", "site", "cell_id", "size_fra
                      "source_name", "exclusive", "min_gray", "max_gray", "contrast_limits")
 
 ## spreadsheet for the collection tables (--collection_sheet_url / env TEM_COLLECTION_SHEET_URL);
-## empty = only the local tsv files
+## default empty = only the local tsv files (no Google Sheets writing). The collection sheet:
+##   https://docs.google.com/spreadsheets/d/18b2AVslU7sOQOTRRIwxGHKPtrh00ezT-byOrQpiVo8Y/edit?gid=0#gid=0
 collection_sheet <- function(opt) {
-  opt$collection_sheet_url %||%
-    Sys.getenv("TEM_COLLECTION_SHEET_URL",
-               "https://docs.google.com/spreadsheets/d/18b2AVslU7sOQOTRRIwxGHKPtrh00ezT-byOrQpiVo8Y/edit?gid=0#gid=0")
+  opt$collection_sheet_url %||% Sys.getenv("TEM_COLLECTION_SHEET_URL", "")
 }
 
 ## write named tables as tabs (name = tab) into the collection spreadsheet

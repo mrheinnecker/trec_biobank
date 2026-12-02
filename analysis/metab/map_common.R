@@ -19,17 +19,20 @@ site_coords <- tribble(
   "Bilbao",                    "BIL",  -2.9349,  43.2630,  0,      0,
   "Iceland 2022",              "ICE", -21.8277,  64.1283,  0,      0,
   "Kristineberg",              "KRI",  11.4394,  58.2375,  0,      0,
-  "Naples",                    "NAP",  14.2681,  40.8522,  0,      0,
+  "Naples",                    "NAP",  14.2681,  40.8522,  1.5e5,  0,
   "Porto",                     "POR",  -8.6110,  41.1496,  -3e5,   -5.5e5,
   "Roscoff",                   "ROS",  -3.9833,  48.7269,  0,      0,
   "Tallinn",                   "TAL",  24.7536,  59.4370,  0,      0,
   "Vigo",                      "VIG",  -8.7207,  42.2406,  -4e5,   0,
   "Villefranche-sur-Mer 2021", "VIL",   7.3120,  43.7040,  0,      0
 )
+# names shown on the map where they differ from the site name in the data
+site_labels <- c("Villefranche-sur-Mer 2021" = "Villefranche", "Iceland 2022" = "Reykjavik")
 map_crs <- "+proj=ortho +lat_0=52 +lon_0=5"
 bar_w   <- 0.9e5    # width of one bar (m)
 bar_gap <- 0.15e5   # gap between the bars of a site
 bar_h   <- 4e5      # bar height (100 %)
+bar_len_h <- 3.5e5  # bar length (100 %) of the horizontal bars
 margin  <- 3.5e5    # map margin around the sites
 
 # ---- helpers -----------------------------------------------------------------
@@ -65,48 +68,87 @@ base_map <- function() {
 
 # ---- plot --------------------------------------------------------------------
 # d: one row per site x size_fraction x fill level, with columns site, size_fraction,
-#    n_samples, share and the column named in `fill` (a factor; first level on top)
+#    n_samples, share and the column named in `fill` (a factor)
+# orientation "vertical":   bars side by side on the site (size fractions small to large from
+#                           left to right), first fill level on top
+# orientation "horizontal": bars stacked above the site (smallest size fraction on top),
+#                           first fill level on the left; bar length bar_len_h
+# bar_scale: factor on all bar dimensions (e.g. 1.25 = 25 % larger bars)
 bar_map <- function(d, fill, colours, legend_title, title,
                     subtitle = "one bar per size fraction (um; number of samples): mean share of the reads over the samples",
-                    world = base_map(), legend_nrow = NULL) {
+                    world = base_map(), legend_nrow = NULL, orientation = c("vertical", "horizontal"), bar_scale = 1) {
+  ## bar_scale enlarges all bar dimensions (width, gap, length) by this factor
+  bar_w <- bar_w * bar_scale; bar_gap <- bar_gap * bar_scale
+  bar_h <- bar_h * bar_scale; bar_len_h <- bar_len_h * bar_scale
+  orientation <- match.arg(orientation)
   d <- add_fraction_bounds(d) %>% rename(fill_level = all_of(fill))
   sites <- site_positions(unique(d$site))
-  ## one slot per site x size fraction, centred on the (moved) site position
+  step <- bar_w + bar_gap
   slots <- d %>%
     distinct(site, size_fraction, lower, upper, n_samples) %>%
     arrange(site, lower, upper) %>%
     group_by(site) %>%
-    mutate(i = row_number(), k = n(), offset = (i - (k + 1) / 2) * (bar_w + bar_gap)) %>%
+    mutate(i = row_number(), k = n()) %>%
     ungroup() %>%
-    left_join(sites %>% select(site, bx, by), by = "site") %>%
-    mutate(xc = bx + offset)
-  bars <- d %>%
-    left_join(slots %>% select(site, size_fraction, xc, by), by = c("site", "size_fraction")) %>%
-    arrange(site, size_fraction, desc(fill_level)) %>%        # first level on top
-    group_by(site, size_fraction) %>%
-    mutate(top = cumsum(share), bottom = lag(top, default = 0)) %>%
-    ungroup() %>%
-    mutate(xmin = xc - bar_w / 2, xmax = xc + bar_w / 2, ymin = by + bottom * bar_h, ymax = by + top * bar_h)
-  groups <- slots %>% group_by(site) %>%
-    summarise(xmin = min(xc) - bar_w / 2, xmax = max(xc) + bar_w / 2, .groups = "drop") %>%
-    left_join(sites, by = "site")
-  moved <- groups %>% filter(dx != 0 | dy != 0)
+    left_join(sites %>% select(site, bx, by), by = "site")
+
+  if (orientation == "vertical") {
+    ## one slot per site x size fraction, centred on the (moved) site position
+    slots <- slots %>% mutate(xc = bx + (i - (k + 1) / 2) * step)
+    bars <- d %>%
+      left_join(slots %>% select(site, size_fraction, xc, by), by = c("site", "size_fraction")) %>%
+      arrange(site, size_fraction, desc(fill_level)) %>%        # first level on top
+      group_by(site, size_fraction) %>%
+      mutate(top = cumsum(share), bottom = lag(top, default = 0)) %>%
+      ungroup() %>%
+      mutate(xmin = xc - bar_w / 2, xmax = xc + bar_w / 2, ymin = by + bottom * bar_h, ymax = by + top * bar_h)
+    groups <- slots %>% group_by(site) %>%
+      summarise(xmin = min(xc) - bar_w / 2, xmax = max(xc) + bar_w / 2, .groups = "drop") %>%
+      left_join(sites, by = "site") %>%
+      mutate(top = by + bar_h, base_x = xmin, base_xend = xmax, base_y = by, base_yend = by,
+             name_x = (xmin + xmax) / 2)
+    labels <- slots %>% mutate(lx = xc, ly = by - 3.5e4, angle = 90)
+  } else {
+    ## rows above the (moved) site position, smallest size fraction on top; bars centred on bx
+    slots <- slots %>% mutate(yc = by + (k - i + 0.5) * step, x0 = bx - bar_len_h / 2)
+    bars <- d %>%
+      left_join(slots %>% select(site, size_fraction, yc, x0), by = c("site", "size_fraction")) %>%
+      arrange(site, size_fraction, fill_level) %>%              # first level on the left
+      group_by(site, size_fraction) %>%
+      mutate(right = cumsum(share), left = lag(right, default = 0)) %>%
+      ungroup() %>%
+      mutate(xmin = x0 + left * bar_len_h, xmax = x0 + right * bar_len_h, ymin = yc - bar_w / 2, ymax = yc + bar_w / 2)
+    groups <- slots %>% group_by(site) %>%
+      summarise(x0 = first(x0), k = first(k), .groups = "drop") %>%
+      left_join(sites, by = "site") %>%
+      mutate(xmin = x0 - 1.4e5, xmax = x0 + bar_len_h, top = by + k * step,
+             base_x = x0, base_xend = x0, base_y = by + bar_gap / 2, base_yend = top - bar_gap / 2,
+             name_x = bx)
+    labels <- slots %>% mutate(lx = x0 - 1.5e4, ly = yc, angle = 0)
+  }
+  ## connector from the real position to the bars: sites moved to the left get it on the right
+  ## edge of their bars (middle), others at the top (moved down) or at the base of the bars
+  moved <- groups %>% filter(dx != 0 | dy != 0) %>%
+    mutate(end_x = case_when(dx < 0 ~ xmax, orientation == "vertical" ~ bx, TRUE ~ base_x),
+           end_y = case_when(dx < 0 ~ (by + top) / 2, dy < 0 ~ top, TRUE ~ by))
 
   xlim <- range(c(sites$X, groups$xmin, groups$xmax)) + c(-1, 1) * margin
-  ylim <- c(min(c(sites$Y, sites$by)) - margin, max(sites$by) + bar_h + margin * 0.6)
+  ylim <- c(min(c(sites$Y, sites$by)) - margin, max(groups$top) + margin * 0.6)
 
   ggplot() +
     geom_sf(data = world, fill = "#E4E4E0", colour = "white", linewidth = 0.25) +
-    geom_segment(data = moved, aes(x = X, y = Y, xend = bx, yend = if_else(dy < 0, by + bar_h, by)),
+    geom_segment(data = moved, aes(x = X, y = Y, xend = end_x, yend = end_y),
                  colour = "grey35", linewidth = 0.3) +   # to the top of the bars if they were moved down
-    geom_segment(data = groups, aes(x = xmin, xend = xmax, y = by, yend = by), colour = "grey35", linewidth = 0.3) +
+    geom_segment(data = groups, aes(x = base_x, xend = base_xend, y = base_y, yend = base_yend),
+                 colour = "grey35", linewidth = 0.3) +
     geom_rect(data = bars, aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax, fill = fill_level),
               colour = "white", linewidth = 0.15) +
-    ## size fraction (+ number of samples) under every bar
-    geom_text(data = slots, aes(xc, by - 3.5e4, label = sprintf("%s (%d)", size_fraction, n_samples)),
-              angle = 90, hjust = 1.05, size = 1.9, colour = "grey20") +
+    ## size fraction (+ number of samples) under / left of every bar
+    geom_text(data = labels, aes(lx, ly, label = sprintf("%s (%d)", size_fraction, n_samples), angle = angle),
+              hjust = if (orientation == "vertical") 1.05 else 1, size = 1.9, colour = "grey20") +
     geom_point(data = sites, aes(X, Y), shape = 21, fill = "black", colour = "white", size = 1.6, stroke = 0.4) +
-    geom_text(data = groups, aes((xmin + xmax) / 2, by + bar_h, label = site), vjust = -0.5, size = 2.6) +
+    geom_text(data = groups, aes(name_x, top, label = coalesce(unname(site_labels[site]), site)),
+              vjust = -0.5, size = 2.6) +
     scale_fill_manual(values = colours, name = legend_title, drop = FALSE,
                       guide = guide_legend(nrow = legend_nrow)) +
     coord_sf(crs = map_crs, xlim = xlim, ylim = ylim, expand = FALSE, datum = NA) +

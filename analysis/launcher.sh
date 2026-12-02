@@ -92,8 +92,11 @@ export OVERVIEW_MAPPING_SHEET="https://docs.google.com/spreadsheets/d/1DabzZ1275
 ## ---- tem settings ----
 ## annotation rounds: 1 = first annotation only, 1,2 = also the validations
 export ROUNDS=1
-## spreadsheet for the collection tables of step 09; empty = only local tsv
-export TEM_COLLECTION_SHEET_URL="https://docs.google.com/spreadsheets/d/18b2AVslU7sOQOTRRIwxGHKPtrh00ezT-byOrQpiVo8Y/edit?gid=0#gid=0"
+## spreadsheet for the collection tables of steps 06 (clusters_k<k>) and 09 (negative pairs);
+## empty (default) = only the local tsv files, nothing is written to Google Sheets.
+## To write them, set it to the collection sheet (the service account needs edit access):
+##   https://docs.google.com/spreadsheets/d/18b2AVslU7sOQOTRRIwxGHKPtrh00ezT-byOrQpiVo8Y/edit?gid=0#gid=0
+export TEM_COLLECTION_SHEET_URL=""
 ## step 06: number of clusters; empty = automatic (k_method in 06). Features: use_features in tem/assoc_common.R
 export TEM_CLUSTER_K=5
 ## step 10: reduction of the PNGs (4 -> 28 nm/px, ~22k px per figure; 2 -> ~40k px)

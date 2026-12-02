@@ -40,7 +40,7 @@ lump_top <- function(group, reads, n = top_n_groups) {
 }
 
 category_colours <- c(prokaryote = "#4C72B0", plastid = "#55A868", mitochondrion = "#C44E52",
-                      eukaryote_nuclear = "#DD8452", unassigned = "grey70")
+                      eukaryote_nuclear = "#DD8452", nucleomorph = "#8172B2", unassigned = "grey70")
 
 theme_set(theme_bw(base_size = 10) + theme(panel.grid.minor = element_blank(),
                                            strip.background = element_rect(fill = "grey95")))

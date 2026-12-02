@@ -11,10 +11,9 @@
 ##         metab table 06_trophic_modes_site_fraction.tsv (env TEM_METAB_TROPHIC_TABLE)
 ## Output: plots/trophic_map_combined               TEM: one bar per site (all size fractions)
 ##         plots/trophic_map_combined_by_fraction   TEM and metaB both per size fraction (pairs of bars
-##             TEM | metaB per size fraction), site labels with the sampling month, and on the right
-##             the sampling dates of every site (one panel per site, own day axis) (TEM: dates of the annotated cells, metaB: dates
-##             of the samples of the shown size fractions; metab table 05_trophic_mode_per_sample.tsv,
-##             env TEM_METAB_SAMPLE_TABLE)
+##             TEM | metaB per size fraction), site labels with the sampling months (TEM: dates of the
+##             annotated cells, metaB: dates of the samples of the shown size fractions; metab table
+##             05_trophic_mode_per_sample.tsv, env TEM_METAB_SAMPLE_TABLE)
 ##         tables/trophic_map_combined.tsv, trophic_map_combined_by_fraction.tsv, trophic_map_sampling_dates.tsv
 
 ## ---- paths ----
@@ -44,13 +43,16 @@ metab_sample_table <- Sys.getenv("TEM_METAB_SAMPLE_TABLE", file.path(dirname(met
 ## (site coordinates, bar shifts and bar sizes: map_common.R)
 metab_fractions <- c("5-40", "10-40", "10-200", "20-200")   # metaB size fractions shown
 metab_set       <- "dinoflagellates"                        # or "all eukaryotes"
+bar_orientation <- "horizontal"                             # or "vertical"
+bar_scale       <- 1.25                                     # factor on the bar sizes of map_common.R
 
 tem_levels <- c("chloroplast + food vacuole", "chloroplast only", "no chloroplast")
 ## aligned with metaB: both chloroplast groups green (= phototroph, light / dark), no chloroplast = heterotroph orange
 tem_cols   <- c(`chloroplast + food vacuole` = "#7CC8B0", `chloroplast only` = "#1B9E77", `no chloroplast` = "#D95F02")
-metab_levels <- c("phototroph", "photosymbiosis", "heterotroph", "Metazoa", "NA: genus not in W4", "NA: no genus (PR2)")
-metab_cols   <- c(phototroph = "#1B9E77", photosymbiosis = "#A6D854", heterotroph = "#D95F02",
-                  Metazoa = "#5B7DB1", `NA: genus not in W4` = "grey55", `NA: no genus (PR2)` = "grey82")
+## the two NA modes of the metab table ("NA: genus not in W4", "NA: no genus (PR2)") are merged into one
+na_label     <- "not annotated"
+metab_levels <- c("phototroph", "photosymbiosis", "heterotroph", "Metazoa", na_label)
+metab_cols   <- setNames(c("#1B9E77", "#A6D854", "#D95F02", "#5B7DB1", "grey70"), metab_levels)
 
 ## ---- data ----
 tem_file  <- file.path(opt$table_dir, "chloro_foodvac_site_counts.tsv")
@@ -73,7 +75,10 @@ metab <- read_tsv(metab_table, show_col_types = FALSE) %>%
   filter(set == metab_set, size_fraction %in% metab_fractions)
 unknown <- setdiff(unique(metab$site), site_coords$site)
 if (length(unknown) > 0) stop("metaB site(s) without coordinates: ", paste(unknown, collapse = ", "))
-metab <- metab %>% transmute(site, source = "metaB", frac = size_fraction, n = n_samples, cat = mode, share)
+metab <- metab %>%
+  transmute(site, source = "metaB", frac = size_fraction, n = n_samples,
+            cat = if_else(str_starts(mode, "NA"), na_label, mode), share) %>%
+  group_by(site, source, frac, n, cat) %>% summarise(share = sum(share), .groups = "drop")
 
 ## sampling dates: TEM = dates of the annotated cells, metaB = dates of the samples shown
 dates <- bind_rows(
@@ -102,12 +107,13 @@ m1 <- map_with_bars(
   sprintf(paste0("per site: TEM bar (black outline; share of the annotated cells), then one metaB bar per size fraction\n",
                  "(%s um; number of samples; mean share of the %s reads, trophic modes from Tara W4)"),
           paste(metab_fractions, collapse = ", "), metab_reads),
-  site_labels = setNames(site_coords$site, site_coords$site), fill_values = c(tem_cols, metab_cols))
+  site_labels = setNames(site_coords$site, site_coords$site), fill_values = c(tem_cols, metab_cols),
+  orientation = bar_orientation, bar_scale = bar_scale)
 p1 <- m1$plot / legends_of(m1$bars) + plot_layout(heights = c(1, 0.08)) & white_bg
 save_plot(p1, "trophic_map_combined", 11, 11 * m1$asp + 1.6, opt$plot_dir)
 write_tsv(bars1 %>% select(site, source, size_fraction = frac, n, cat, share), file.path(opt$table_dir, "trophic_map_combined.tsv"))
 
-## ---- 2) TEM and metaB per size fraction + sampling time span ----
+## ---- 2) TEM and metaB per size fraction (site labels with the sampling months) ----
 site_months <- dates %>% group_by(site) %>% summarise(m = fmt_months(date), .groups = "drop")
 site_labels2 <- setNames(paste0(site_months$site, "\n", site_months$m), site_months$site)
 
@@ -121,12 +127,11 @@ m2 <- map_with_bars(
   sprintf(paste0("per site and size fraction a pair of bars: TEM (black outline; number of cells) | metaB (number of samples; ",
                  "mean share of the %s reads, Tara W4)\nmetaB size fractions: %s um; TEM: all annotated size fractions"),
           metab_reads, paste(metab_fractions, collapse = ", ")),
-  site_labels = site_labels2, fill_values = c(tem_cols, metab_cols), w = bar_w_frac, gap = bar_gap_frac, bar_h = bar_h_frac)
-p_time <- timeline_plot(dates)
-
-p2 <- (m2$plot | p_time) + plot_layout(widths = c(3, 1))
-p2 <- p2 / legends_of(m2$bars) + plot_layout(heights = c(1, 0.08)) & white_bg
-## map panel width ~ (figure width - axis labels of the timeline) * 3/4
-save_plot(p2, "trophic_map_combined_by_fraction", 16, (16 - 1) * 3 / 4 * m2$asp + 2.4, opt$plot_dir)
+  site_labels = site_labels2, fill_values = c(tem_cols, metab_cols), w = bar_w_frac, gap = bar_gap_frac, bar_h = bar_h_frac,
+  orientation = bar_orientation, bar_scale = bar_scale)
+## (the sampling-date timeline of map_common.R / timeline_plot() is no longer shown here; dates are in
+##  tables/trophic_map_sampling_dates.tsv)
+p2 <- m2$plot / legends_of(m2$bars) + plot_layout(heights = c(1, 0.08)) & white_bg
+save_plot(p2, "trophic_map_combined_by_fraction", 11, 11 * m2$asp + 1.6, opt$plot_dir)
 write_tsv(bars2 %>% select(site, source, size_fraction = frac, n, cat, share),
           file.path(opt$table_dir, "trophic_map_combined_by_fraction.tsv"))

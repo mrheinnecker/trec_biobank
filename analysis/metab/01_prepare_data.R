@@ -22,6 +22,28 @@ has_host <- "organelle_host_taxonomy" %in% names(asv_tax)
 cat("organelle host columns present:", has_host, "\n")
 if (!has_host) asv_tax <- asv_tax %>% mutate(organelle_host_taxonomy = NA_character_, organelle_host_lowest_taxon = NA_character_)
 
+# PR2 also holds organelle references, tagged in the names: ":plas" / ":apic" / ":chro"
+# (plastid / apicoplast / chromatophore SSU), ":mito" (mitochondrial SSU) and ":nucl"
+# (nucleomorph 18S of cryptophytes and chlorarachniophytes). The taxonomy workflow
+# (metab/taxonomy/merge_taxonomy.R) calls every PR2-classified ASV eukaryote_nuclear, also
+# when its best hit is such an organelle reference. These ASVs are moved to their organelle
+# category here, so all later steps leave them out of the 18S eukaryotes (nucleomorph reads
+# would count the cryptophyte / chlorarachniophyte cells twice). Their host lineage = the
+# PR2 lineage without the tags.
+org_tag <- str_match(asv_tax$taxonomy, ":(plas|apic|chro|mito|nucl)")[, 2]
+moved <- asv_tax$category == "eukaryote_nuclear" & !is.na(org_tag)
+asv_tax <- asv_tax %>%
+  mutate(
+    category = if_else(moved, recode(org_tag, plas = "plastid", apic = "plastid", chro = "plastid",
+                                     mito = "mitochondrion", nucl = "nucleomorph"), category),
+    organelle_host_taxonomy = if_else(moved, str_remove_all(taxonomy, ":(plas|apic|chro|mito|nucl)"),
+                                      organelle_host_taxonomy),
+    organelle_host_lowest_taxon = if_else(moved, str_remove_all(lowest_taxon, ":(plas|apic|chro|mito|nucl)"),
+                                          organelle_host_lowest_taxon)
+  )
+cat("PR2 organelle hits moved out of eukaryote_nuclear:\n")
+print(table(category = asv_tax$category[moved]))
+
 # Host lineage split into PR2 ranks (":plas"/":mito" tags are already removed).
 pr2_ranks <- c("Domain", "Supergroup", "Division", "Subdivision", "Class", "Order", "Family", "Genus", "Species")
 host <- str_split_fixed(coalesce(asv_tax$organelle_host_taxonomy, ""), ";", length(pr2_ranks))
@@ -43,11 +65,12 @@ asv_info <- asv_tax %>%
       category == "prokaryote"        ~ coalesce(silva_Phylum, silva_Kingdom, "unclassified prokaryote"),
       category == "plastid"           ~ coalesce(host_Subdivision, host_Division, "plastid, host unknown"),
       category == "mitochondrion"     ~ coalesce(host_Subdivision, host_Division, "mitochondrion, host unknown"),
+      category == "nucleomorph"       ~ coalesce(host_Subdivision, host_Division, "nucleomorph, host unknown"),
       TRUE                            ~ "unassigned"),
     group_fine = case_when(
       category == "eukaryote_nuclear" ~ coalesce(pr2_Class, paste(group_coarse, "(class unknown)")),
       category == "prokaryote"        ~ coalesce(silva_Class, paste(group_coarse, "(class unknown)")),
-      category %in% c("plastid", "mitochondrion") ~ coalesce(host_Class, paste(group_coarse, "(class unknown)")),
+      category %in% c("plastid", "mitochondrion", "nucleomorph") ~ coalesce(host_Class, paste(group_coarse, "(class unknown)")),
       TRUE                            ~ "unassigned")
   )
 

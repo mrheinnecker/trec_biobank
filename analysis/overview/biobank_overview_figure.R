@@ -15,27 +15,32 @@ library(tidyverse)
 ## (NA = left out of the legend). The legend lists the entries in row order; two entries with the same
 ## colour share one legend entry.
 
-## -- sites: colour of the site ring and of the flows coming out of a site
-## (with site_order "palette" the row order is also the order around the circle, clockwise from 12:00;
-## "chronological" = in the order the sites were sampled)
-site_order <- "chronological"
+## -- sites: colour of the site ring and of the flows coming out of a site; lat / lon = approximate
+## position of the site, used by site_order "geographic"
+## site_order (order around the circle, clockwise from 12:00):
+##   "geographic":    by compass direction as seen from site_order_centre (north at the top, east right)
+##   "chronological": in the order the sites were sampled
+##   "palette":       row order of site_palette (now: the geographic order with Bilbao moved between
+##                    Vigo and Roscoff, i.e. along the coast)
+site_order <- "palette"
+site_order_centre <- c(lat=48.5, lon=6)   # centre of the "map" (eastern France / SW Germany)
 site_palette <- tribble(
-  ~key,           ~color,    ~label,
+  ~key,           ~color,    ~label, ~lat,  ~lon,
+  ## North Sea / Baltic
+  "Kristineberg", "#4F8F80", NA,     58.25,  11.44,
+  "Tallinn",      "#2F6B5E", NA,     59.44,  24.75,
+  ## Mediterranean (east to west)
+  "Athens",       "#9E3D22", NA,     37.94,  23.65,
+  "Naples",       "#C0582D", NA,     40.85,  14.27,
+  "Villefranche", "#D9822B", NA,     43.70,   7.31,
+  "Barcelona",    "#E3B23C", NA,     41.39,   2.17,
+  ## NE Atlantic (south to north)
+  "Porto",        "#93B8D8", NA,     41.15,  -8.61,
+  "Vigo",         "#6C9BC2", NA,     42.24,  -8.72,
+  "Bilbao",       "#4A7BA7", NA,     43.26,  -2.93,
+  "Roscoff",      "#2E5A87", NA,     48.73,  -3.98,
   ## North Atlantic
-  "Reykjavik",    "#8A9BA8", NA,
-  ## Baltic / North Sea
-  "Tallinn",      "#2F6B5E", NA,
-  "Kristineberg", "#4F8F80", NA,
-  ## NE Atlantic
-  "Roscoff",      "#2E5A87", NA,
-  "Bilbao",       "#4A7BA7", NA,
-  "Vigo",         "#6C9BC2", NA,
-  "Porto",        "#93B8D8", NA,
-  ## Mediterranean
-  "Barcelona",    "#E3B23C", NA,
-  "Villefranche", "#D9822B", NA,
-  "Naples",       "#C0582D", NA,
-  "Athens",       "#9E3D22", NA
+  "Reykjavik",    "#8A9BA8", NA,     64.15, -21.94
 )
 ## site names as written in the sheet (1_samplings, Country) -> name in the figure, e.g.
 ## c(Reykjavik="Iceland"); a new name also needs a row in site_palette. Empty = names as in the sheet.
@@ -45,29 +50,30 @@ site_rename <- c()
 ## (repository: several separated by ";", NA = no symbol; symbols in repository_palette below)
 radial_chain_palette <- tribble(
   ~ring, ~key,                   ~color,    ~label,                 ~repository,
-  2,     "HPF",                  "#5585B5", "HPF",                  "BioSamples",
-  2,     "cryo PF",              "#79C2D0", "plunge frozen (PF)",   "BioSamples",
-  2,     "cryo WM",              "#53A8B6", "waffle method (WM)",   "BioSamples",
-  2,     "MetaB",                "#C7E78B", "fresh-frozen PC-membrane",        "BioSamples",
-  2,     "Chem fix",             "#BBE4E9", "PFA/GA fixed",     "BioSamples",
-  2,     "EtOH",                 "#709053", "ethanol fixed",        "BioSamples",
+  2,     "HPF",                  "#5585B5", "HPF carrier",                  "BioSamples",
+  2,     "cryo PF",              "#79C2D0", "PF / WM", "BioSamples",   # PF + WM (sample_groups)
+  2,     "MetaB",                "#044A42", "snap-frozen PC-membrane",        "BioSamples",
+  2,     "Chem fix",             "#BBE4E9", "chemically fixed",     "BioSamples",   # PFA/GA + ethanol (sample_groups)
   3,     "Epon",                 "gray30", "Epon",                 NA,             # repository still open
   3,     "Lowicryl",             "gray70", "Lowicryl",             NA,
-  4,     "V4V5 rDNA sequencing", "#93ae55", "V4V5 rDNA sequencing", "ENA",
-  4,     "HiTT",                 "#062925", "HiTT (X-ray)",         "BioImageArchive",
-  4,     "resin LM",             "#044A42", "resin LM",             "BioImageArchive",
-  4,     "cryo LM",              "#3A918B", "cryo LM",              "BioImageArchive",
+  4,     "V4V5 rDNA sequencing", "#FF9898", "V4V5 rDNA sequencing", "ENA",
+  4,     "HiTT",                 "#971549", "HiTT (X-ray)",         "BioImageArchive",
+  4,     "resin LM",             "#CF455C", "resin LM",             "BioImageArchive",
+  4,     "cryo LM",              "#470031", "cryo LM",              "BioImageArchive",
   5,     "TEM",                  "#CF56A1", "TEM",                  "BioImageArchive",
   5,     "SEM",                  "#511E7B", "SEM",                  "BioImageArchive",
   5,     "ExM",                  "#FCB2BF", "ExM",                  "BioImageArchive"
 )
 
+## -- sample types drawn together as one ring-2 block: c(<sample type>="<block key above>")
+sample_groups <- c(EtOH="Chem fix", `cryo WM`="cryo PF")
+
 ## -- legend titles: one legend block per ring (key = ring number)
 radial_chain_ring_titles <- c(
-  `2`="raw sample",
-  `3`="resin blocks",
-  `4`="overview scan/dataset",
-  `5`="images"
+  `2`="specimen (ring 2)",
+  `3`="resin blocks (ring 3)",
+  `4`="overview scan/dataset (ring 4)",
+  `5`="high-res imaging (ring 5)"
 )
 
 ## -- repositories: symbol (filled point shape: 21 circle, 22 square, 23 diamond, 24 triangle up,
@@ -86,9 +92,8 @@ radial_chain_legend_sites <- FALSE        # list the sites as a first legend blo
 radial_chain_sites_title <- "site"
 e_legend_totals <- TRUE                   # total number per entry next to the legend labels
 
-## -- clock ring (year / month of the samplings inside the site ring)
-e_clock_format <- "%b %Y"                                # month label (strftime format, e.g. "%m/%y")
-e_clock_year_fills <- c("grey35", "grey60", "grey80")    # ring segment colour per year (recycled)
+## -- centre of the circle: totals (events, samples, images, sequencing datasets) or empty
+e_centre_totals <- FALSE
 
 ## =================================================================================================
 ## ---- end of the edit section ----------------------------------------------------------------------
@@ -267,8 +272,14 @@ events <- filter(events, site %in% site_levels)
 if (site_order == "chronological") {
   first_date <- events %>% group_by(site) %>% summarise(first=min(date, na.rm=TRUE), .groups="drop")
   site_levels <- first_date$site[order(first_date$first)]
-  message("site order: ", paste(site_levels, collapse=", "))
+} else if (site_order == "geographic") {
+  ## compass bearing from the centre (flat map, longitude scaled by cos(latitude)), clockwise from north
+  bearing <- site_palette %>%
+    mutate(deg=(atan2((lon - site_order_centre[["lon"]]) * cos(site_order_centre[["lat"]] * pi / 180),
+                      lat - site_order_centre[["lat"]]) * 180 / pi) %% 360)
+  site_levels <- intersect(bearing$key[order(bearing$deg)], site_levels)
 }
+message("site order: ", paste(site_levels, collapse=", "))
 
 ## raw samples (ring 2): uid = one per row; alt_id = second name the layers below may use
 ## (HPF: sample_name, used by cryo LM; chem fix: barcode)
@@ -482,6 +493,11 @@ segments_site <- list(
     per_site(exm, pass("ExM"), "ExM", n_img, n_img)
   )
 ) %>%
+  ## grouped sample types (sample_groups) drawn as one block
+  map(~.x %>%
+    mutate(across(c(from, to), ~if_else(.x %in% names(sample_groups), unname(sample_groups[.x]), .x))) %>%
+    group_by(site, from, to) %>%
+    summarise(w_from=sum(w_from), w_to=sum(w_to), .groups="drop")) %>%
   imap(~mutate(.x, seg=as.integer(.y), w_from=as.numeric(w_from), w_to=as.numeric(w_to))) %>%
   map(~filter(.x, w_from > 0, w_to > 0))
 
@@ -514,19 +530,14 @@ e_radii <- map(seq_along(e_ring_widths), function(k) {
   c(r0, r0 + e_ring_widths[k])
 })
 ## order of the sample types inside a site (NULL: by source position)
-e_ring2_order <- c("MetaB", "HPF", "cryo PF", "cryo WM", "Chem fix", "EtOH")
+e_ring2_order <- c("MetaB", "HPF", "cryo PF", "Chem fix")
 e_flow_alpha <- 0.5
 e_label_min <- c(`2`=4, `3`=4, `4`=4, `5`=4)  # rings 2-5: count inside blocks at least this wide (degrees)
 e_site_label_min <- 20                 # ring 1: name + event count inside sites at least this wide, else inside the ring (towards the centre)
 e_site_label_count <- TRUE             # ring 1: show the number of events under the site name
 e_margin <- 0.04                       # space around the outer ring (no labels outside any more)
-## clock: thin ring just inside the site ring with the year / month of the sampling events of each site
-## (each site arc split by month, in proportion to its events); FALSE = the totals in the centre instead
-e_clock <- TRUE
-e_clock_gap <- 0.004                   # gap between the clock ring and the site ring
-e_clock_width <- 0.014                 # width of the clock ring
 e_legend_position <- radial_chain_legend_position
-## colours, legend labels, clock format: edit section at the top
+## colours, legend labels: edit section at the top
 ## palette of a scheme: the color column replaced by the scheme's column
 scheme_palette <- function(scheme) {
   if (scheme == "default") return(radial_chain_palette)
@@ -752,13 +763,11 @@ e_labels <- bind_rows(
       label=case_when(
         !e_site_label_count ~ block,
         wide ~ paste0(block, "\n", size),
-        e_clock ~ block,
         TRUE ~ paste0(block, " (", size, ")")
       ),
-      ## narrow sites: radial; with the clock inside the ring, name only, otherwise on the inner side of
-      ## the ring pointing to the centre
-      r_text=case_when(wide | e_clock ~ (r_inner + r_outer) / 2, TRUE ~ r_inner - 0.012),
-      radial=!wide, inward=!wide & !e_clock
+      ## narrow sites: radial, on the inner side of the ring pointing to the centre
+      r_text=if_else(wide, (r_inner + r_outer) / 2, r_inner - 0.012),
+      radial=!wide, inward=!wide
     ) %>%
     select(-wide),
   ## rings 2-5: count inside wide blocks
@@ -772,40 +781,10 @@ e_labels <- bind_rows(
     y=to_xy(mid, r_text)$y,
     angle=if_else(radial, radial_angle(mid), tangential_angle(mid)),
     inward=coalesce(inward, FALSE),
-    hjust=case_when(!radial | (ring == 1 & e_clock) ~ 0.5, inward ~ if_else(mid < 180, 1, 0), TRUE ~ if_else(mid < 180, 0, 1)),
-    color=if_else((!radial | (ring == 1 & e_clock)) & is_dark(fill), "white", "black"),
+    hjust=case_when(!radial ~ 0.5, inward ~ if_else(mid < 180, 1, 0), TRUE ~ if_else(mid < 180, 0, 1)),
+    color=if_else(!radial & is_dark(fill), "white", "black"),
     size=case_when(ring == 1 & radial ~ 1.5, ring == 1 ~ 1.8, TRUE ~ 1.6),
     fontface="plain"
-  )
-
-## clock ring: each site arc split by month (in time order, in proportion to the events of the month)
-clock_r <- e_radii[[1]][1] - e_clock_gap - c(e_clock_width, 0)
-clock <- events %>%
-  mutate(month=floor_date(date, "month")) %>%
-  count(site, month, name="n") %>%
-  inner_join(e_rings[[1]] %>% select(site, s_start=start, s_end=end), by="site") %>%
-  arrange(site, month) %>%
-  group_by(site) %>%
-  mutate(
-    start=s_start + (s_end - s_start) * lag(cumsum(n), default=0) / sum(n),
-    end=s_start + (s_end - s_start) * cumsum(n) / sum(n)
-  ) %>%
-  ungroup() %>%
-  mutate(
-    id=paste("clock", row_number()),
-    year=as.integer(format(month, "%Y")),
-    fill=e_clock_year_fills[(year - min(year)) %% length(e_clock_year_fills) + 1],
-    mid=((start + end) / 2) %% 360,
-    label=format(month, e_clock_format)
-  )
-clock_polygons <- clock %>% rowwise() %>% reframe(id, fill, block_poly(start, end, clock_r))
-## labels pointing to the centre, starting just inside the clock ring
-clock_labels <- clock %>%
-  mutate(
-    x=to_xy(mid, clock_r[1] - 0.006)$x,
-    y=to_xy(mid, clock_r[1] - 0.006)$y,
-    angle=radial_angle(mid),
-    hjust=if_else(mid < 180, 1, 0)
   )
 
 e_plot <- ggplot() +
@@ -816,10 +795,7 @@ e_plot <- ggplot() +
     aes(x, y, label=label, angle=angle, hjust=hjust, color=color, size=size, fontface=fontface),
     lineheight=0.85
   ) +
-  {if (e_clock) list(
-    geom_polygon(data=clock_polygons, aes(x, y, group=id, fill=fill), color="white", linewidth=0.15),
-    geom_text(data=clock_labels, aes(x, y, label=label, angle=angle, hjust=hjust), size=1.5, color="grey20")
-  ) else annotate(
+  {if (e_centre_totals) annotate(
     "text", 0, 0, size=2.2, lineheight=0.95,
     label=paste0(
       sum(ring1$size), " events\n",

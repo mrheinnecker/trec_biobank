@@ -24,6 +24,13 @@ feats <- assoc_features(dino, verbose = TRUE)
 
 pairs <- combn(feats, 2, simplify = FALSE) %>%
   map_dfr(~ tibble(var1 = .x[1], var2 = .x[2]))
+## pairs left out on purpose (exclude_pairs in assoc_common.R), in either order
+excluded <- map_lgl(seq_len(nrow(pairs)), function(i) {
+  some(exclude_pairs, ~ setequal(.x, c(pairs$var1[i], pairs$var2[i])))
+})
+if (any(excluded)) message("pairs left out (exclude_pairs): ",
+                           paste(pairs$var1[excluded], pairs$var2[excluded], sep = " x ", collapse = ", "))
+pairs <- pairs[!excluded, ]
 
 results <- run_assoc_tests(pairs, cor_data)
 save_assoc_results(results, "assoc_organelles", opt$table_dir)
