@@ -1,6 +1,7 @@
 ## Features across sampling sites, with site tests (dinoflagellates only)
-## site_feature_plot(): heatmap of the cells with each 0/1 feature per site + p-values of three site tests
-## NAs dropped per feature, BH correction over the features (per test)
+## site_feature_plot(): heatmap of the cells with each 0/1 feature per site; the bars of the cell numbers
+## on the right are coloured by the p-value of the site test bar_test (all three tests in the tables)
+## NAs dropped per feature, Bonferroni correction over the features (per test)
 ## KW:   Kruskal-Wallis on the 0/1 values; for 0/1 data it is the chi-squared test of the
 ##       site x present table (H = (N-1)/N * X^2), so KW and chi2 give almost the same p
 ## chi2: chi-squared test of the site x present table
@@ -31,6 +32,12 @@ suppressPackageStartupMessages({
   library(patchwork)
 })
 opt <- parse_args(default_input = default_input, default_outdir = default_outdir)
+
+## ---- settings ----
+## site test whose adjusted p colours the bars of the cell numbers ("GLMM", "KW" or "chi2"); GLMM is the
+## one that accounts for the cells of one sample being alike (and the one behind the outlines)
+bar_test <- "GLMM"
+p_adjust_method <- "bonferroni"   # over the features, per test
 
 dino <- load_dino_data(opt) %>%
   mutate(sample        = str_extract(source_name, "(?<=_)\\d{9}(?=_[A-Z]{3}_)"),
@@ -103,7 +110,7 @@ site_feature_plot <- function(annot, feature_cols, feat_groups = list()) {
     ) %>%
     pivot_longer(c(KW, chi2, GLMM), names_to = "test", values_to = "p") %>%
     group_by(test) %>%
-    mutate(p_adj = p.adjust(p, method = "BH")) %>%
+    mutate(p_adj = p.adjust(p, method = p_adjust_method)) %>%
     ungroup() %>%
     mutate(test = factor(test, levels = c("KW", "chi2", "GLMM")),
            p_class = cut(p_adj, c(0, 0.001, 0.01, 0.05, 1), include.lowest = TRUE,
@@ -149,34 +156,18 @@ site_feature_plot <- function(annot, feature_cols, feat_groups = list()) {
     ## black text on the bright end of the colour scale (relative to the max of this plot)
     geom_text(aes(label = n_abs, colour = ifelse(frac > 0.75 * max(frac), "black", "white"))) +
     scale_fill_viridis_c(option = "inferno") +
-    scale_x_discrete(labels = site_labels) +
-    labs(x = "site\n(samples / sampling dates)") +
+    ## site names only (numbers of samples / dates: site_samples.tsv, for the figure legend)
+    labs(x = "site") +
     scale_colour_identity() +
     scale_linetype_manual(values = c(more = "solid", fewer = "22"), drop = FALSE,
-                          limits = c("more", "fewer"), name = "site effect (GLMM sign.)") +
+                          limits = c("more", "fewer"), name = "site effect") +
     group_facets + no_strip
 
-  ## p-values of the three site tests, BH-adjusted, colour = significance class
-  p_pval <- ggplot(add_feat_info(site_tests), aes(x = test, y = name, fill = p_class)) +
-    geom_tile(colour = "white") +
-    geom_text(aes(label = case_when(is.na(p_adj) ~ "",
-                                    p_adj < 0.001 ~ sprintf("%.0e", p_adj),
-                                    TRUE ~ formatC(p_adj, digits = 1, format = "g")),
-                  colour = ifelse(p_class %in% c("< 0.001", "< 0.01"), "white", "black")), size = 2.1) +
-    scale_colour_identity() +
-    scale_fill_manual(values = c(`< 0.001` = "#08519C", `< 0.01` = "#4292C6", `< 0.05` = "#9ECAE1", n.s. = "grey92"),
-                      drop = FALSE, na.translate = FALSE, name = "site test\n(BH-adj. p)") +
-    labs(x = NULL) +
-    group_facets + no_strip +
-    theme(
-      axis.title.y = element_blank(),
-      axis.text.y  = element_blank(),
-      axis.ticks.y = element_blank()
-    )
-
+  ## cells with the feature, coloured by the adjusted p of the site test bar_test
   tot_per_feature <- across_sites %>%
     group_by(name) %>%
     summarize(n_tot = sum(n_abs)) %>%
+    left_join(site_tests %>% filter(test == bar_test) %>% select(name, p_class), by = "name") %>%
     add_feat_info()
 
   ## cells per site, split into the samples (white lines), largest sample at the bottom
@@ -185,11 +176,12 @@ site_feature_plot <- function(annot, feature_cols, feat_groups = list()) {
     group_by(site) %>%
     arrange(desc(n), .by_group = TRUE) %>%
     mutate(sample = factor(sample, unique(sample))) %>%
-    ungroup()
+    ungroup() %>%
+    mutate(sample_rev = fct_rev(sample))   # in the data, so the saved plot object needs no forcats
   p_bar <- ggplot(sample_cells, aes(y = n, x = site)) +
-    geom_col(aes(group = fct_rev(sample)), fill = "grey35", colour = "white", linewidth = 0.4) +
+    geom_col(aes(group = sample_rev), fill = "grey35", colour = "white", linewidth = 0.4) +
     geom_text(data = tot_cells_per_site, aes(label = n), vjust = -0.3, size = 3) +
-    labs(y = "cells\n(bar segments\n= samples)") +
+    labs(y = "cells") +   # bar segments = samples
     scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
     theme(
       axis.title.x = element_blank(),
@@ -197,21 +189,30 @@ site_feature_plot <- function(annot, feature_cols, feat_groups = list()) {
       axis.ticks.x = element_blank()
     )
 
-  p_side <- ggplot(tot_per_feature, aes(x = n_tot, y = name)) +
-    geom_col() +
+  p_side <- ggplot(tot_per_feature, aes(x = n_tot, y = name, fill = p_class)) +
+    geom_col(show.legend = TRUE) +   # legend keys also for classes without a feature
+    scale_fill_manual(values = c(`< 0.001` = "#08519C", `< 0.01` = "#4292C6", `< 0.05` = "#9ECAE1", n.s. = "grey80"),
+                      drop = FALSE, na.value = "grey80", na.translate = FALSE,
+                      name = "site test") +   # test bar_test, p adjusted with p_adjust_method
     geom_text(aes(label = n_tot), hjust = -0.2, size = 3) +
     scale_x_continuous(expand = expansion(mult = c(0, 0.6)), breaks = function(lim) { b <- pretty(c(0, lim[2] / 1.6), n = 2); b <- b[b <= lim[2] / 1.6]; b[c(1, length(b))] }) +
     coord_cartesian(clip = "off") +
-    group_facets +
+    group_facets + no_strip +   # feature groups as blocks, without labels
+    ## look of the "% cells" bars of the clustering heatmap (step 06): white, no grid, a black box per block
     theme(
-      strip.text.y = element_text(size = 6),
+      panel.background = element_rect(fill = "white", colour = NA),
+      panel.border     = element_rect(fill = NA, colour = "black", linewidth = 0.3),
+      panel.grid       = element_blank(),
+      axis.ticks.x     = element_line(colour = "black", linewidth = 0.3),
+      axis.text.x      = element_text(colour = "black"),
       axis.title.y = element_blank(),
       axis.text.y  = element_blank(),
       axis.ticks.y = element_blank()
     )
 
-  p_comb <- p_bar + plot_spacer() + plot_spacer() + p_feat + p_pval + p_side +
-    plot_layout(ncol = 3, widths = c(3, 1.1, 1), heights = c(0.5, 2), guides = "collect")
+  ## (p_bar, the cells per site split into the samples, is not shown; numbers per site: site_samples.tsv)
+  p_comb <- p_feat + p_side +
+    plot_layout(ncol = 2, widths = c(3, 1), guides = "collect")
 
   list(plot = p_comb, across_sites = across_sites, site_tests = site_tests, glmm_site_effects = glmm_site_effects)
 }
@@ -228,9 +229,13 @@ save_site_feature_results <- function(res, prefix, width, height) {
 ## (same groups as the association heatmap)
 org_res <- site_feature_plot(dino, use_features,
                              feat_groups = list(chloroplast = chloro_feats, common = common_feats))
-save_site_feature_results(org_res, "orgs_per_site", 9, 3 + 0.3 * length(use_features))
+save_site_feature_results(org_res, "orgs_per_site", 8, 1.5 + 0.3 * length(use_features))
+## plot object for fig3/fig3.R
+obj_dir <- file.path(dirname(opt$plot_dir), "objects")
+dir.create(obj_dir, showWarnings = FALSE, recursive = TRUE)
+saveRDS(org_res$plot, file.path(obj_dir, "orgs_per_site.rds"))
 
 ## undescribed organelles
 udo_cols <- undescribed_cols(dino)
 udo_res <- site_feature_plot(dino, udo_cols)
-save_site_feature_results(udo_res, "udos_per_site", 9, 3 + 0.25 * length(udo_cols))
+save_site_feature_results(udo_res, "udos_per_site", 8, 1.5 + 0.25 * length(udo_cols))

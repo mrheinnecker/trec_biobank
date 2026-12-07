@@ -33,6 +33,7 @@ script_file <- grep("^--file=", commandArgs(FALSE), value = TRUE)[1]
 script_dir  <- if (is.na(script_file)) default_script_dir else dirname(normalizePath(sub("^--file=", "", script_file)))
 source(file.path(script_dir, "common.R"))
 source(file.path(script_dir, "assoc_common.R"))
+source(file.path(script_dir, "clust_heatmap_fun.R"))
 suppressPackageStartupMessages({
   library(cluster)
   library(ComplexHeatmap)
@@ -367,50 +368,19 @@ meta_palette <- function(x, pal) {
   lv <- sort(unique(na.omit(x)))
   setNames(scales::brewer_pal(palette = pal)(max(length(lv), 3))[seq_along(lv)], lv)
 }
-## cluster: one block per cluster with its name in it (no cluster legend, no titles above the tree);
-## the slices of column_split follow the tree from left to right = C1..Ck
-top_anno <- HeatmapAnnotation(
-  cluster       = anno_block(gp = gpar(fill = unname(cluster_cols), col = NA), labels = levels(cells$cluster),
-                            labels_gp = gpar(col = "white", fontsize = 8, fontface = "bold"), height = anno_size),
-  site          = cells$site,
-  size_frac     = cells$size_frac,
-  sampling_time = cells$sampling_time,
-  ## (life_status not shown; it is still tested against the clusters, see meta_cols)
-  col = list(site          = meta_palette(cells$site, "Set2"),
-             size_frac     = meta_palette(cells$size_frac, "Pastel1"),
-             sampling_time = meta_palette(cells$sampling_time, "Accent")),
-  na_col = "white", annotation_name_side = "left", simple_anno_size = anno_size
-)
-## taxonomic class (where annotated) below the organelles, as in the tree figure of step 10
-bottom_anno <- HeatmapAnnotation(
-  taxo_class = cell_taxo, col = list(taxo_class = taxo_pal[heat_taxo_keep]),
-  na_col = "grey95", annotation_name_side = "left", simple_anno_size = anno_size,
-  annotation_legend_param = list(taxo_class = list(title = "taxo_class"))
-)
-## prevalence of each feature on the right
-right_anno <- rowAnnotation(
-  `% cells` = anno_barplot(colMeans(mat) * 100, width = unit(2, "cm"), gp = gpar(fill = "grey60", col = NA))
-)
-
-ht <- Heatmap(t(mat), name = "organelle",
-              col = c(`0` = "grey95", `1` = "#2b2b2b"),
-              heatmap_legend_param = list(at = c(0, 1), labels = c("absent", "present")),
-              cluster_columns = as.dendrogram(hc), column_split = k,
-              column_title = NULL, column_gap = unit(1, "mm"),
-              column_dend_height = unit(2, "cm"),
-              ## rows clustered within their group (same order as in the tree figure), dendrogram not shown
-              cluster_rows = TRUE, clustering_distance_rows = "binary", show_row_dend = FALSE,
-              row_split = feat_group,
-              row_title_rot = 0, row_title_gp = gpar(fontsize = 8), row_names_gp = gpar(fontsize = 7),
-              show_column_names = FALSE, height = length(used_feats) * heat_row_h,
-              top_annotation = top_anno, bottom_annotation = bottom_anno, right_annotation = right_anno)
+## the heatmap itself: build_clust_heatmap() in clust_heatmap_fun.R (also used by fig3/fig3.R, which
+## draws it again at the size of the paper figure from objects/clust_heatmap_data.rds)
+heat_data <- list(mat = mat, hc = hc, k = k,
+                  cells = cells %>% select(name, cluster, site, size_frac, sampling_time),
+                  cell_taxo = cell_taxo, taxo_pal = taxo_pal[heat_taxo_keep],
+                  feat_group = feat_group, cluster_cols = cluster_cols)
+obj_dir <- file.path(dirname(opt$plot_dir), "objects")
+dir.create(obj_dir, showWarnings = FALSE, recursive = TRUE)
+saveRDS(heat_data, file.path(obj_dir, "clust_heatmap_data.rds"))
+ht <- build_clust_heatmap(heat_data, anno_size = anno_size, row_h = heat_row_h)
 
 ## figure height from the drawn heatmap (absolute sizes), at least high enough for the legends
-pdf(NULL)
-ht_size <- draw(ht, merge_legend = TRUE)
-heat_h_in <- convertHeight(ComplexHeatmap:::height(ht_size), "inch", valueOnly = TRUE)
-invisible(dev.off())
-heat_h_in <- max(heat_h_in + 0.3, 5)
+heat_h_in <- max(clust_heatmap_height(ht, merge_legend = TRUE) + 0.3, 5)
 
 for (ext in c("pdf", "png")) {
   if (ext == "pdf") pdf(file.path(opt$plot_dir, "clust_heatmap.pdf"), width = 14, height = heat_h_in)
@@ -499,15 +469,18 @@ if (nrow(strong) > 0)
 
 feat_ord <- colnames(mat)[hclust(as.dist(1 - abs(phi)), method = "average")$order]
 p_phi <- as_tibble(as.table(phi), .name_repair = ~ c("feature1", "feature2", "phi")) %>%
-  mutate(across(c(feature1, feature2), ~ factor(.x, feat_ord))) %>%
+  mutate(across(c(feature1, feature2), ~ factor(.x, feat_ord)),
+         ## label in the data (not computed in aes()), so the saved plot object draws without cor_flag
+         phi_label = if_else(abs(phi) > cor_flag & feature1 != feature2, sprintf("%.2f", phi), "")) %>%
   ggplot(aes(feature1, feature2, fill = phi)) +
   geom_tile(colour = "white") +
-  geom_text(aes(label = if_else(abs(phi) > cor_flag & feature1 != feature2, sprintf("%.2f", phi), "")), size = 2.5) +
+  geom_text(aes(label = phi_label), size = 2.5) +
   scale_fill_gradient2(low = "#2166ac", mid = "white", high = "#b2182b", limits = c(-1, 1), name = "phi") +
   labs(x = NULL, y = NULL, title = "Correlation between the clustering features",
        subtitle = sprintf("phi coefficient; values shown for |phi| > %.2f", cor_flag)) +
   theme_minimal() +
   theme(axis.text.x = element_text(angle = 45, hjust = 1), panel.grid = element_blank())
+saveRDS(p_phi, file.path(obj_dir, "clust_feature_correlation.rds"))  # for fig3/fig3.R
 save_plot(p_phi, "clust_feature_correlation", 3 + 0.3 * ncol(mat), 2.5 + 0.3 * ncol(mat), opt$plot_dir)
 
 ## ---- 4) cluster profiles: what defines each cluster ----

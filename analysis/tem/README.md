@@ -433,6 +433,11 @@ Imaging and sequencing on one map (projection `+proj=ortho +lat_0=52 +lon_0=5`, 
 - Second figure `trophic_map_combined_by_fraction`: TEM also per size fraction (pairs TEM | metaB),
   site labels with the sampling months; dates in `tables/trophic_map_sampling_dates.tsv` (TEM: dates
   of the annotated cells, metaB: dates of the samples, `TEM_METAB_SAMPLE_TABLE`).
+- `figure_panel = TRUE` (default): style for figure panels, as the metab maps (06/07): no title, map
+  cropped to the content, size fraction symbols (`fraction_shapes`) instead of the bar labels and
+  numbers, larger text; colour legends (TEM, metaB) stacked in the upper left, size fraction legend
+  east of Germany (`panel_*` settings in `map_common.R`); no sampling months under the site names
+  (`show_months`). In the first figure the TEM bar (all size fractions) has no symbol. `FALSE` = old style.
 
 Descriptive, no test.
 

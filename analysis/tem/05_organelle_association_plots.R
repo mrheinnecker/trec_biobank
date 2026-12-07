@@ -60,27 +60,38 @@ right_counts <- distinct(heatmap_data, y, y_group) %>%
 ## light background only for the group blocks that contain pairs, empty blocks stay invisible
 heatmap_blocks <- distinct(heatmap_data, x_group, y_group)
 
+## stars in the data (not computed in aes()), so the saved plot object draws without stars()
+heatmap_data <- heatmap_data %>% mutate(stars_label = stars(p_adj))
 p_heatmap <- ggplot(heatmap_data, aes(x, y, fill = estimate)) +
   geom_rect(data = heatmap_blocks, xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf,
             fill = "grey95", inherit.aes = FALSE) +
   geom_tile(colour = "white") +
-  geom_text(aes(label = stars(p_adj)), size = 3, vjust = 0.75) +
+  geom_text(aes(label = stars_label), size = 4.5, vjust = 0.75) +
   scale_fill_gradient2(low = "#2166ac", mid = "white", high = "#b2182b", limits = c(-1, 1), name = "phi") +
   geom_text(data = top_counts, aes(x = x, y = Inf, label = n), inherit.aes = FALSE,
-            angle = 90, hjust = -0.2, size = 2.5, colour = "grey40") +
+            angle = 90, hjust = -0.2, size = 3.5, colour = "grey40") +
   geom_text(data = right_counts, aes(x = Inf, y = y, label = n), inherit.aes = FALSE,
-            hjust = -0.3, size = 2.5, colour = "grey40") +
-  facet_grid(y_group ~ x_group, scales = "free", space = "free", switch = "both") +
+            hjust = -0.3, size = 3.5, colour = "grey40") +
+  ## feature groups as separate blocks, without group labels
+  facet_grid(y_group ~ x_group, scales = "free", space = "free") +
+  ## undescribed_<n> shown as UDO_<n>
+  scale_x_discrete(labels = function(x) sub("^undescribed_", "UDO_", x)) +
+  scale_y_discrete(labels = function(x) sub("^undescribed_", "UDO_", x)) +
   coord_cartesian(clip = "off") +
   labs(x = NULL, y = NULL, title = "Significant organelle x organelle associations",
        subtitle = "* p_adj < 0.05, ** < 0.01, *** < 0.001 | top / right: number of cells with the feature") +
   theme_minimal() +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1), panel.grid = element_blank(),
+  ## feature names, stars and counts larger than the theme default
+  theme(axis.text = element_text(size = rel(1.25), colour = "grey20"),
+        axis.text.x = element_text(angle = 45, hjust = 1), panel.grid = element_blank(),
         plot.margin = margin(10, 10, 5, 5), plot.subtitle = element_text(margin = margin(b = 30)),
         legend.box.spacing = unit(30, "pt"),
-        panel.spacing = unit(4, "pt"), strip.placement = "outside",
-        strip.text = element_text(face = "bold"), strip.text.y.left = element_text(angle = 0, hjust = 1))
+        panel.spacing = unit(4, "pt"), strip.text = element_blank())
 
+## plot object for fig3/fig3.R
+obj_dir <- file.path(dirname(opt$plot_dir), "objects")
+dir.create(obj_dir, showWarnings = FALSE, recursive = TRUE)
+saveRDS(p_heatmap, file.path(obj_dir, "assoc_organelles_heatmap.rds"))
 save_plot(p_heatmap, "assoc_organelles_heatmap", 10, 9, opt$plot_dir)
 
 ## ---- 2) odds ratios + how var1 shifts the frequency of var2 ----
