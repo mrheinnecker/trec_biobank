@@ -1,5 +1,50 @@
+## Images for a panel figure from the Google Sheet (tab df_in_full) -> tsv input of img_assembly.py
+##
+## usage: Rscript make_table.R [--figure 1] [--out <dir>] [--key <service account json>]
+##   --figure: only the rows whose column "figure" has this value (default 1); several values
+##             separated by commas, e.g. --figure 1,2
+##   writes <out>/df_in_figure<value>.tsv, rows sorted by label (A..Z, AA..ZZ, other labels last)
+## then: python3 img_assembly.py --df <out>/df_in_figure1.tsv --out <figure.png> --ncols 3
+
+suppressPackageStartupMessages({
+  library(tidyverse)
+  library(getopt)
+  library(googlesheets4)
+})
+
+## defaults (command-line options take precedence)
+figure_select <- "1"
+out_dir       <- "/scratch/rheinnec/viktoria_figure"
+json_key      <- "/g/schwab/marco/repos/trec_biobank/trec-tem-screen-e98a2e03f58b.json"
+trec_tem_googledoc <- "https://docs.google.com/spreadsheets/d/1VnX2JjlOJf7tkjw4DN6FIpiulz-qko1pQk6onMM5RwY/edit?gid=1366996799#gid=1366996799"
+
+opt <- getopt(matrix(c(
+  "figure", "f", 1, "character",
+  "out",    "o", 1, "character",
+  "key",    "k", 1, "character"
+), byrow = TRUE, ncol = 4))
+if (!is.null(opt$figure)) figure_select <- opt$figure
+if (!is.null(opt$out))    out_dir       <- opt$out
+if (!is.null(opt$key))    json_key      <- opt$key
+figure_values <- str_trim(str_split_1(figure_select, ","))
+
+gs4_auth(path = json_key)
+df <- read_sheet(trec_tem_googledoc, sheet = "df_in_full", col_types = "c")
+
+sel <- df %>%
+  filter(str_trim(figure) %in% figure_values) %>%
+  select(figure, label, start_x, start_y, width, id, file, any_of("organelle")) %>%
+  arrange(factor(label, levels = c(LETTERS, paste0(LETTERS, LETTERS))))
+if (nrow(sel) == 0) stop("no rows with figure = ", figure_select, " in df_in_full")
+
+dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
+out_file <- file.path(out_dir, paste0("df_in_figure", str_replace_all(figure_select, "[, ]+", "_"), ".tsv"))
+write_tsv(sel, out_file, na = "")
+message(nrow(sel), " images (figure = ", figure_select, ") -> ", out_file)
 
 
+## ---- old scratch code (first versions of the table, kept for reference, not run) ----
+if (FALSE) {
 df <- tibble(file=list.files("/scratch/rheinnec/viktoria_figure/input/", pattern="correctionblend", recursive=T, full.names=T)) %>%
   mutate(
     label=c("A", "B", "C", "D"),
@@ -18,7 +63,7 @@ rel_files <- list.files("/g/schwab/tem_screen/organelles/images used/", pattern=
 
 
 df_final <- tibble::tribble(
-  ~label, ~start_x, ~start_y, ~width, ~id, 
+  ~label, ~start_x, ~start_y, ~width, ~id,
   "BB",  2500,  3500,  3500,   "1_A5_Cut1_c016_116114586_TAL_20to200_20230628_TARA_epo_06_P2_correctionblend.png",
   "D",	2500,	3000,	4000,	"1_C1_Cut1_c004_116114875_BIL_20to200_20231007_TARA_epo_04_P2_correctionblend.png",
   "A",	1,	1,	3000,	"1_C1_Cut1_c005_116114875_BIL_20to200_20231007_TARA_epo_04_P2_correctionblend.png",
@@ -55,8 +100,8 @@ df_final <- tibble::tribble(
   "A",	1,	1,	3000,	"245756_T1_Cut1_c072_116114649_KRI_10to40_20230802_PM_01_epo_02_P1_correctionblend.png",
   "A",	1,	1,	3000,	"245756_T1_Cut1_c076_116114649_KRI_10to40_20230802_PM_01_epo_02_P1_correctionblend.png",
   "A",	1,	1,	3000,	"245756_T1_Cut1_c081_116114649_KRI_10to40_20230802_PM_01_epo_02_P1_correctionblend.png"
-  
-  
+
+
 ) %>%
   mutate(
     file=
@@ -73,61 +118,4 @@ write_tsv(df_final[c(1,2,4,5),], file="/scratch/rheinnec/viktoria_figure/df_in.t
 
 
 write_tsv(df_final, file="/scratch/rheinnec/viktoria_figure/df_in_full.tsv")
-
-
-
-
-
-library(tidyverse)
-library(getopt)
-library(googlesheets4)
-library(googledrive)
-library(cowplot)
-#email = "marco.rheinnecker@embl.de"
-
-json_key <- "/g/schwab/marco/repos/trec_biobank/tem/trec-tem-screen-e98a2e03f58b.json"
-gs4_auth(path=json_key)
-drive_auth(path = json_key)
-trec_tem_googledoc <- "https://docs.google.com/spreadsheets/d/1VnX2JjlOJf7tkjw4DN6FIpiulz-qko1pQk6onMM5RwY/edit?gid=1366996799#gid=1366996799"
-
-
-
-df <- read_sheet(trec_tem_googledoc, sheet="df_in_full", col_types="c") 
-
-
-fig1 <- df  %>%
-  filter(is.na(figure), !is.na(label))%>%
-  mutate(label=factor(label, levels=c(LETTERS, paste0(LETTERS, LETTERS)))) %>%
-  arrange(label)
-
-
-
-#LETTERS
-
-
-fig2 <- df %>% filter(figure==1) %>%
-  mutate(label=factor(label, levels=c(LETTERS, paste0(LETTERS, LETTERS)))) %>%
-  arrange(label)
-
-
-
-write_tsv(fig1, file="/scratch/rheinnec/viktoria_figure/df_in_full_new_big.tsv")
-
-
-write_tsv(fig2, file="/scratch/rheinnec/viktoria_figure/df_in_full_new.tsv")
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+}

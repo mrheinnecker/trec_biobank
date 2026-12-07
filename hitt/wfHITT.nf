@@ -12,7 +12,7 @@ params.script_dir = params.script_dir ?: baseDir.toString()
 params.logdir = params.logdir ?: "hitt_logs"
 params.workflow_stage = params.workflow_stage ?: "process"
 params.s3_bucket = params.s3_bucket ?: "s3embl/hitttest"
-params.zarr_format = params.zarr_format ?: 2
+params.zarr_format = params.zarr_format ?: 3
 params.x_scale = params.x_scale ?: 650
 params.y_scale = params.y_scale ?: 650
 params.z_scale = params.z_scale ?: 650
@@ -301,7 +301,7 @@ process EUBIHITTCONVERSION {
       --save_omexml True \
       --autochunk True \
       --n_layers 11 \
-      --zar_format "${params.zarr_format}" \
+      --zarr_format "${params.zarr_format}" \
       --max_workers 1
 
     touch "${filename}_conversion_done.txt"
