@@ -21,9 +21,9 @@ site_coords <- tribble(
   "Kristineberg",              "KRI",  11.4394,  58.2375,  0,      0,
   "Naples",                    "NAP",  14.2681,  40.8522,  1.5e5,  0,
   "Porto",                     "POR",  -8.6110,  41.1496,  -3e5,   -5.5e5,
-  "Roscoff",                   "ROS",  -3.9833,  48.7269,  0,      0,
+  "Roscoff",                   "ROS",  -3.9833,  48.7269,  0,      2e5,
   "Tallinn",                   "TAL",  24.7536,  59.4370,  0,      0,
-  "Vigo",                      "VIG",  -8.7207,  42.2406,  -4e5,   0,
+  "Vigo",                      "VIG",  -8.7207,  42.2406,  -4e5,   1.2e5,
   "Villefranche-sur-Mer 2021", "VIL",   7.3120,  43.7040,  0,      0
 )
 # names shown on the map where they differ from the site name in the data
@@ -33,7 +33,25 @@ bar_w   <- 0.9e5    # width of one bar (m)
 bar_gap <- 0.15e5   # gap between the bars of a site
 bar_h   <- 4e5      # bar height (100 %)
 bar_len_h <- 3.5e5  # bar length (100 %) of the horizontal bars
-margin  <- 3.5e5    # map margin around the sites
+# crop: the map ends this far (m) beyond the outermost bars, labels and site points
+crop_pad    <- 0.6e5
+label_depth <- 1.3e5  # space under vertical bars for the size fraction symbol + number of samples
+name_height <- 1.0e5  # space above the bars for the site names
+# title + subtitle above the map; FALSE for figure panels (the legend stays)
+map_titles  <- FALSE
+# size fraction (um) -> symbol under (vertical) / left of (horizontal) every bar, explained in
+# the legend; fractions not listed get a spare symbol
+# (16 filled circle, 15 filled square, 17 filled triangle, 18 filled diamond, 1 hollow circle,
+#  0 hollow square, 5 hollow diamond)
+fraction_shapes <- c("10-40" = 16, "20-200" = 15, "5-40" = 1, "10-200" = 0,
+                     "5-20" = 17, "10-20" = 18, "5-200" = 5)
+show_n <- FALSE                 # number of samples next to the symbol (+ "number: samples" in the legend)
+# factor on all text and symbols (site names, sample numbers, size fraction symbols, legend);
+# the space for them around the bars grows with it
+text_scale <- 1.7
+# legend inside the map (0-1 from the bottom left corner of the map; the empty land east of
+# Germany); NULL = below the map
+legend_inside <- c(0.72, 0.50)
 
 # ---- helpers -----------------------------------------------------------------
 check_site_coords <- function(sites_in_data) {
@@ -80,6 +98,10 @@ bar_map <- function(d, fill, colours, legend_title, title,
   ## bar_scale enlarges all bar dimensions (width, gap, length) by this factor
   bar_w <- bar_w * bar_scale; bar_gap <- bar_gap * bar_scale
   bar_h <- bar_h * bar_scale; bar_len_h <- bar_len_h * bar_scale
+  ts <- text_scale
+  ## without the sample numbers only the symbol needs space under / left of the bars
+  if (!show_n) label_depth <- label_depth * 0.6
+  label_depth <- label_depth * ts; name_height <- name_height * ts
   orientation <- match.arg(orientation)
   d <- add_fraction_bounds(d) %>% rename(fill_level = all_of(fill))
   sites <- site_positions(unique(d$site))
@@ -107,7 +129,7 @@ bar_map <- function(d, fill, colours, legend_title, title,
       left_join(sites, by = "site") %>%
       mutate(top = by + bar_h, base_x = xmin, base_xend = xmax, base_y = by, base_yend = by,
              name_x = (xmin + xmax) / 2)
-    labels <- slots %>% mutate(lx = xc, ly = by - 3.5e4, angle = 90)
+    labels <- slots %>% mutate(sx = xc, sy = by - 0.45e5 * ts, nx = xc, ny = by - 0.8e5 * ts, n_hjust = 0.5, n_vjust = 1)
   } else {
     ## rows above the (moved) site position, smallest size fraction on top; bars centred on bx
     slots <- slots %>% mutate(yc = by + (k - i + 0.5) * step, x0 = bx - bar_len_h / 2)
@@ -121,19 +143,29 @@ bar_map <- function(d, fill, colours, legend_title, title,
     groups <- slots %>% group_by(site) %>%
       summarise(x0 = first(x0), k = first(k), .groups = "drop") %>%
       left_join(sites, by = "site") %>%
-      mutate(xmin = x0 - 1.4e5, xmax = x0 + bar_len_h, top = by + k * step,
+      mutate(xmin = x0 - (if (show_n) 1.4e5 else 0.8e5) * ts, xmax = x0 + bar_len_h, top = by + k * step,
              base_x = x0, base_xend = x0, base_y = by + bar_gap / 2, base_yend = top - bar_gap / 2,
              name_x = bx)
-    labels <- slots %>% mutate(lx = x0 - 1.5e4, ly = yc, angle = 0)
+    labels <- slots %>% mutate(sx = x0 - 0.45e5 * ts, sy = yc, nx = x0 - 0.85e5 * ts, ny = yc, n_hjust = 1, n_vjust = 0.5)
   }
+  ## size fraction symbols, fractions ordered small to large
+  fr <- slots %>% distinct(size_fraction, lower, upper) %>% arrange(lower, upper) %>% pull(size_fraction)
+  shapes <- fraction_shapes[fr]
+  spare <- setdiff(c(2, 6, 10, 3, 4, 8), fraction_shapes)
+  shapes[is.na(shapes)] <- spare[seq_len(sum(is.na(shapes)))]
+  names(shapes) <- fr
+  labels <- labels %>% mutate(size_fraction = factor(size_fraction, fr))
+
   ## connector from the real position to the bars: sites moved to the left get it on the right
   ## edge of their bars (middle), others at the top (moved down) or at the base of the bars
   moved <- groups %>% filter(dx != 0 | dy != 0) %>%
     mutate(end_x = case_when(dx < 0 ~ xmax, orientation == "vertical" ~ bx, TRUE ~ base_x),
            end_y = case_when(dx < 0 ~ (by + top) / 2, dy < 0 ~ top, TRUE ~ by))
 
-  xlim <- range(c(sites$X, groups$xmin, groups$xmax)) + c(-1, 1) * margin
-  ylim <- c(min(c(sites$Y, sites$by)) - margin, max(groups$top) + margin * 0.6)
+  ## crop to the content: bars, labels (under vertical bars, left of horizontal ones) and site points
+  xlim <- range(c(sites$X, groups$xmin, groups$xmax)) + c(-1, 1) * crop_pad
+  below <- if (orientation == "vertical") label_depth else 0
+  ylim <- c(min(c(sites$Y, sites$by - below)) - crop_pad, max(groups$top) + name_height + crop_pad)
 
   ggplot() +
     geom_sf(data = world, fill = "#E4E4E0", colour = "white", linewidth = 0.25) +
@@ -143,26 +175,42 @@ bar_map <- function(d, fill, colours, legend_title, title,
                  colour = "grey35", linewidth = 0.3) +
     geom_rect(data = bars, aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax, fill = fill_level),
               colour = "white", linewidth = 0.15) +
-    ## size fraction (+ number of samples) under / left of every bar
-    geom_text(data = labels, aes(lx, ly, label = sprintf("%s (%d)", size_fraction, n_samples), angle = angle),
-              hjust = if (orientation == "vertical") 1.05 else 1, size = 1.9, colour = "grey20") +
+    ## size fraction symbol (+ number of samples) under / left of every bar
+    geom_point(data = labels, aes(sx, sy, shape = size_fraction), size = 1.6 * ts, colour = "grey15", stroke = 0.5 * ts) +
+    { if (show_n) geom_text(data = labels, aes(nx, ny, label = n_samples, hjust = n_hjust, vjust = n_vjust),
+                            size = 1.7 * ts, colour = "grey30") } +
     geom_point(data = sites, aes(X, Y), shape = 21, fill = "black", colour = "white", size = 1.6, stroke = 0.4) +
     geom_text(data = groups, aes(name_x, top, label = coalesce(unname(site_labels[site]), site)),
-              vjust = -0.5, size = 2.6) +
+              vjust = -0.5, size = 2.6 * ts) +
     scale_fill_manual(values = colours, name = legend_title, drop = FALSE,
-                      guide = guide_legend(nrow = legend_nrow)) +
+                      guide = if (is.null(legend_inside)) guide_legend(nrow = legend_nrow, order = 1)
+                              else guide_legend(ncol = 1, order = 1)) +
+    scale_shape_manual(values = shapes, drop = TRUE,
+                       name = paste0("Size fraction (\u00b5m)", if (show_n) "\nnumber: samples"),
+                       guide = guide_legend(order = 2, ncol = if (is.null(legend_inside)) NULL else 1,
+                                            override.aes = list(size = 2.4 * ts, stroke = 0.5 * ts))) +
     coord_sf(crs = map_crs, xlim = xlim, ylim = ylim, expand = FALSE, datum = NA) +
-    labs(title = title, subtitle = subtitle, x = NULL, y = NULL) +
+    labs(title = if (map_titles) title, subtitle = if (map_titles) subtitle, x = NULL, y = NULL) +
     theme_void(base_size = 11) +
     theme(panel.background = element_rect(fill = "#F3F7FA", colour = NA),
           plot.background = element_rect(fill = "white", colour = NA),
-          legend.position = "bottom", plot.title.position = "plot",
+          legend.position = if (is.null(legend_inside)) "bottom" else "inside",
+          legend.position.inside = legend_inside,
+          legend.box = "horizontal",                 # colours and size fractions side by side
+          legend.box.just = "top", legend.spacing.x = unit(4 * ts, "pt"),
+          legend.title = element_text(size = 9 * ts), legend.text = element_text(size = 8 * ts),
+          legend.key.size = unit(10 * ts, "pt"),
+          legend.key = element_rect(fill = NA, colour = NA),
+          legend.background = element_rect(fill = NA, colour = NA),
+          plot.title.position = "plot",
           plot.subtitle = element_text(colour = "grey30", size = 9),
-          plot.margin = margin(8, 8, 8, 8))
+          legend.margin = margin(2, 0, 0, 0),
+          plot.margin = margin(if (map_titles) 8 else 2, 2, 2, 2))
 }
 
 save_map <- function(p, name, width = 11) {
   b <- ggplot_build(p)$layout$panel_params[[1]]
   asp <- diff(b$y_range) / diff(b$x_range)
-  save_plot(p, name, width = width, height = width * asp + 1.2)
+  extra <- (if (map_titles) 0.6 else 0) + (if (is.null(legend_inside)) 0.6 else 0.05)
+  save_plot(p, name, width = width, height = width * asp + extra)
 }

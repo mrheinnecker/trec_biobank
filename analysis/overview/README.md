@@ -97,6 +97,7 @@ Environment variables:
 | `OVERVIEW_INPUT_SNAPSHOT` | figure: folder name in `input/` | newest |
 | `OVERVIEW_RUN_NOTE` | figure: suffix of the run folder | none |
 | `OVERVIEW_COLOUR_SCHEME`, `OVERVIEW_SITE_SCHEME` | figure: alternative colour schemes | `default` |
+| `OVERVIEW_LEGEND_POSITION` | figure: legend `right`, `bottom` or `none` (overrides `radial_chain_legend_position`) | setting in the script (`right`) |
 | `OVERVIEW_REFRESH` | data: `TRUE` = export the source sheets again, `FALSE` = reuse the previous snapshot | `TRUE` |
 | `OVERVIEW_DATA_SNAPSHOT` | sheet: folder name in `data/` | newest |
 | `OVERVIEW_MAPPING_SHEET` | sheet: target sheet; download: default source | mapping sheet |
@@ -213,7 +214,7 @@ read):
 - **Labels:** counts inside blocks wider than `e_label_min` (4°); site name + number of events inside
   sites wider than `e_site_label_min` (20°), narrow sites as "name (n)" inside the circle pointing to
   the centre. White text on dark fills (luminance 0.299 R + 0.587 G + 0.114 B < 150).
-- **Legend:** drawn as its own panel to the right (`patchwork`): one block per ring with the titles of
+- **Legend:** drawn as its own panel (`patchwork`), to the right (all blocks in one column) or at the bottom (`radial_chain_legend_position = "bottom"`: one column per block side by side, wrapped into a new line when wider than the circle): one block per ring with the titles of
   `radial_chain_ring_titles`, a number column (totals) and the repository symbols (BioSamples, ENA,
   BioImageArchive) per entry.
 

@@ -11,8 +11,10 @@
 ##     overview/data/<snapshot>/      biobank overview: data snapshots
 ##     overview/runs/<run>/           biobank overview: figures
 ##     overview/event_overrides.tsv   manual event mappings
+##     fig3/<run>/                    paper figure 3 (TEM detail images + clustering), one folder per run
 ##   metab/                           metabarcoding pipeline output (ampliseq, taxonomy, sample_mapping.tsv)
 ##   pngs/, png_thumbs/               TEM overview PNGs (wfTEM) and their reduced copies
+##   Marco_biobank_images/            TEM detail images of figure 3 (extracted from Marco_biobank.ai)
 
 trec_env <- function(var, default) { v <- Sys.getenv(var); if (nzchar(v)) v else default }
 
@@ -32,6 +34,7 @@ trec_paths <- local({
     tem_runs       = trec_env("TREC_TEM_RUNS", file.path(analysis, "tem")),
     metab_runs     = trec_env("TREC_METAB_RUNS", file.path(analysis, "metab")),
     overview       = trec_env("TREC_OVERVIEW_ROOT", file.path(analysis, "overview")),
+    fig3_runs      = trec_env("TREC_FIG3_RUNS", file.path(analysis, "fig3")),
     ## inputs
     w4_db          = trec_env("METAB_W4_DB", file.path(databases, "Database_W4_barcode_occurences.tsv")),
     metab_dir      = file.path(trec_data_root, "metab"),
@@ -39,6 +42,7 @@ trec_paths <- local({
     metab_mapping  = trec_env("METAB_MAPPING", file.path(trec_data_root, "metab/sample_mapping.tsv")),
     png_dir        = trec_env("TEM_PNG_DIR", file.path(trec_data_root, "pngs")),
     thumb_dir      = trec_env("TEM_THUMB_DIR", file.path(trec_data_root, "png_thumbs")),
+    fig3_images    = trec_env("FIG3_IMAGE_DIR", file.path(trec_data_root, "Marco_biobank_images")),
     google_key     = trec_env("TREC_GOOGLE_KEY", file.path(trec_repo, "trec-tem-screen-e98a2e03f58b.json"))
   )
 })

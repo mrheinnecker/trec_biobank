@@ -15,8 +15,8 @@ library(tidyverse)
 ## (NA = left out of the legend). The legend lists the entries in row order; two entries with the same
 ## colour share one legend entry.
 
-## -- sites: colour of the site ring and of the flows coming out of a site; lat / lon = approximate
-## position of the site, used by site_order "geographic"
+## -- sites: code = name written in the site ring; colour of the site ring and of the flows coming out
+## of a site; lat / lon = approximate position of the site, used by site_order "geographic"
 ## site_order (order around the circle, clockwise from 12:00):
 ##   "geographic":    by compass direction as seen from site_order_centre (north at the top, east right)
 ##   "chronological": in the order the sites were sampled
@@ -25,22 +25,22 @@ library(tidyverse)
 site_order <- "palette"
 site_order_centre <- c(lat=48.5, lon=6)   # centre of the "map" (eastern France / SW Germany)
 site_palette <- tribble(
-  ~key,           ~color,    ~label, ~lat,  ~lon,
+  ~key,           ~code, ~color,    ~label, ~lat,  ~lon,
   ## North Sea / Baltic
-  "Kristineberg", "#4F8F80", NA,     58.25,  11.44,
-  "Tallinn",      "#2F6B5E", NA,     59.44,  24.75,
+  "Kristineberg", "KRI", "#4F8F80", NA,     58.25,  11.44,
+  "Tallinn",      "TAL", "#2F6B5E", NA,     59.44,  24.75,
   ## Mediterranean (east to west)
-  "Athens",       "#9E3D22", NA,     37.94,  23.65,
-  "Naples",       "#C0582D", NA,     40.85,  14.27,
-  "Villefranche", "#D9822B", NA,     43.70,   7.31,
-  "Barcelona",    "#E3B23C", NA,     41.39,   2.17,
+  "Athens",       "ATH", "#9E3D22", NA,     37.94,  23.65,
+  "Naples",       "NAP", "#C0582D", NA,     40.85,  14.27,
+  "Villefranche", "VSM", "#D9822B", NA,     43.70,   7.31,
+  "Barcelona",    "BAR", "#E3B23C", NA,     41.39,   2.17,
   ## NE Atlantic (south to north)
-  "Porto",        "#93B8D8", NA,     41.15,  -8.61,
-  "Vigo",         "#6C9BC2", NA,     42.24,  -8.72,
-  "Bilbao",       "#4A7BA7", NA,     43.26,  -2.93,
-  "Roscoff",      "#2E5A87", NA,     48.73,  -3.98,
+  "Porto",        "POR", "#93B8D8", NA,     41.15,  -8.61,
+  "Vigo",         "VIG", "#6C9BC2", NA,     42.24,  -8.72,
+  "Bilbao",       "BIL", "#4A7BA7", NA,     43.26,  -2.93,
+  "Roscoff",      "ROS", "#2E5A87", NA,     48.73,  -3.98,
   ## North Atlantic
-  "Reykjavik",    "#8A9BA8", NA,     64.15, -21.94
+  "Reykjavik",    "REY", "#8A9BA8", NA,     64.15, -21.94
 )
 ## site names as written in the sheet (1_samplings, Country) -> name in the figure, e.g.
 ## c(Reykjavik="Iceland"); a new name also needs a row in site_palette. Empty = names as in the sheet.
@@ -87,7 +87,7 @@ repository_palette <- tribble(
 repository_legend_title <- "repository"
 
 ## -- legend options
-radial_chain_legend_position <- "right"   # "right" (next to the circle) or "none"
+radial_chain_legend_position <- "right"   # "right" (next to the circle), "bottom" (below it, blocks side by side) or "none"
 radial_chain_legend_sites <- FALSE        # list the sites as a first legend block (with this title)
 radial_chain_sites_title <- "site"
 e_legend_totals <- TRUE                   # total number per entry next to the legend labels
@@ -533,10 +533,13 @@ e_radii <- map(seq_along(e_ring_widths), function(k) {
 e_ring2_order <- c("MetaB", "HPF", "cryo PF", "Chem fix")
 e_flow_alpha <- 0.5
 e_label_min <- c(`2`=4, `3`=4, `4`=4, `5`=4)  # rings 2-5: count inside blocks at least this wide (degrees)
-e_site_label_min <- 20                 # ring 1: name + event count inside sites at least this wide, else inside the ring (towards the centre)
+e_site_label_min <- 20                 # ring 1: sites narrower than this (degrees) get a smaller site label
+e_site_label_flip <- c("ATH", "VIG")   # ring 1: site labels (codes) turned by 180 degrees
 e_site_label_count <- TRUE             # ring 1: show the number of events under the site name
 e_margin <- 0.04                       # space around the outer ring (no labels outside any more)
 e_legend_position <- radial_chain_legend_position
+if (Sys.getenv("OVERVIEW_LEGEND_POSITION") != "") e_legend_position <- Sys.getenv("OVERVIEW_LEGEND_POSITION")
+stopifnot(e_legend_position %in% c("right", "bottom", "none"))
 ## colours, legend labels: edit section at the top
 ## palette of a scheme: the color column replaced by the scheme's column
 scheme_palette <- function(scheme) {
@@ -754,22 +757,20 @@ e_block_polygons <- e_blocks %>%
   reframe(id, fill, block_poly(start, end, c(r_inner, r_outer)))
 
 e_labels <- bind_rows(
-  ## sites: name (+ number of events) inside wide blocks (along the circle), "name (n)" inside the ring
-  ## next to narrow ones
+  ## sites: code (+ number of events) inside the site block, along the circle (smaller in narrow blocks)
   e_blocks %>%
     filter(ring == 1) %>%
     mutate(
       wide=end - start >= e_site_label_min,
+      code=coalesce(site_palette$code[match(block, site_palette$key)], block),
       label=case_when(
-        !e_site_label_count ~ block,
-        wide ~ paste0(block, "\n", size),
-        TRUE ~ paste0(block, " (", size, ")")
+        !e_site_label_count ~ code,
+        TRUE ~ paste0(code, "\n", size)
       ),
-      ## narrow sites: radial, on the inner side of the ring pointing to the centre
-      r_text=if_else(wide, (r_inner + r_outer) / 2, r_inner - 0.012),
-      radial=!wide, inward=!wide
+      r_text=(r_inner + r_outer) / 2,
+      radial=FALSE, narrow=!wide, flip=code %in% e_site_label_flip
     ) %>%
-    select(-wide),
+    select(-wide, -code),
   ## rings 2-5: count inside wide blocks
   e_blocks %>%
     filter(ring %in% 2:5, end - start >= e_label_min[as.character(ring)]) %>%
@@ -780,10 +781,10 @@ e_labels <- bind_rows(
     x=to_xy(mid, r_text)$x,
     y=to_xy(mid, r_text)$y,
     angle=if_else(radial, radial_angle(mid), tangential_angle(mid)),
-    inward=coalesce(inward, FALSE),
-    hjust=case_when(!radial ~ 0.5, inward ~ if_else(mid < 180, 1, 0), TRUE ~ if_else(mid < 180, 0, 1)),
+    angle=if_else(coalesce(flip, FALSE), angle + 180, angle),
+    hjust=case_when(!radial ~ 0.5, TRUE ~ if_else(mid < 180, 0, 1)),
     color=if_else(!radial & is_dark(fill), "white", "black"),
-    size=case_when(ring == 1 & radial ~ 1.5, ring == 1 ~ 1.8, TRUE ~ 1.6),
+    size=case_when(ring == 1 & coalesce(narrow, FALSE) ~ 1.5, ring == 1 ~ 1.8, TRUE ~ 1.6),
     fontface="plain"
   )
 
@@ -824,9 +825,10 @@ e_plot <- ggplot() +
     legend.spacing.y=unit(3, "mm")
   )
 
-## ---- legend E: drawn as its own panel next to the circle ----
-## per entry: colour box, label and the repository symbol(s) in an aligned column; below the blocks the
-## repository key. Coordinates in inches (the panel is as high as the figure, 7 in).
+## ---- legend E: drawn as its own panel next to (right) or below (bottom) the circle ----
+## per entry: colour box, label and the repository symbol(s) in an aligned column; after the blocks the
+## repository key. Coordinates in inches. right: all blocks in one column, panel as high as the figure;
+## bottom: one column per block, side by side (wrapped into a new line when wider than the figure).
 e_fig_height <- 7
 e_text_pt <- 7
 e_title_pt <- 8
@@ -847,6 +849,10 @@ text_width_in <- function(x, size_pt, bold=FALSE) {
   }, numeric(1))
 }
 
+e_col_gap <- 0.3          # bottom: space between two legend columns (in)
+e_line_gap <- 0.15        # bottom: space between two lines of legend columns (in)
+e_bottom_pad <- 0.1       # bottom: space above and below the legend (in)
+
 e_legend_rows <- imap_dfr(e_legend_blocks, function(b, i) {
   bind_rows(
     tibble(block=i, kind="title", label=b$title),
@@ -863,43 +869,91 @@ e_legend_rows <- bind_rows(
   )
 ) %>%
   mutate(
-    row=row_number(),
-    ## y from the top: one row per line, a gap before every block but the first
-    y_top=(row - 1) * e_row_h + (block - 1) * e_block_gap
-  )
+    ## totals: right-aligned number column between the labels and the repository symbols
+    n_label=if_else(kind == "entry" & !is.na(n) & e_legend_totals, prettyNum(round(n), big.mark=","), NA_character_),
+    ## legend column: right = one column for all blocks, bottom = one column per block
+    col=if (e_legend_position == "bottom") block else 1L
+  ) %>%
+  group_by(col) %>%
+  mutate(
+    ## y from the top of the column: one row per line, a gap before every block but the first
+    y_top=(row_number() - 1) * e_row_h + (block - min(block)) * e_block_gap
+  ) %>%
+  ungroup()
 
 x_box <- c(0, 0.13)
 x_label <- 0.2
-label_w <- max(text_width_in(e_legend_rows$label[e_legend_rows$kind == "entry"], e_text_pt), 0)
-## totals: right-aligned number column between the labels and the repository symbols
-e_legend_rows <- e_legend_rows %>%
-  mutate(n_label=if_else(kind == "entry" & !is.na(n) & e_legend_totals, prettyNum(round(n), big.mark=","), NA_character_))
-count_w <- max(text_width_in(na.omit(e_legend_rows$n_label), e_text_pt), 0)
-x_count <- x_label + label_w * 1.08 + if (count_w > 0) 0.15 + count_w * 1.08 else 0
-x_symbol <- x_count + 0.15   # measured widths are a bit smaller than in the png
-max_symbols <- max(c(0, lengths(str_split(na.omit(e_legend_rows$repository[e_legend_rows$kind == "entry"]), ";"))))
-e_legend_width <- max(
-  x_symbol + max(max_symbols - 1, 0) * e_symbol_gap + 0.15,
-  x_label + max(text_width_in(e_legend_rows$label[e_legend_rows$kind == "title"], e_title_pt, bold=TRUE), 0) + 0.05,
-  x_label + max(text_width_in(e_legend_rows$label[e_legend_rows$kind == "repository"], e_text_pt), 0) + 0.1
-)
-## vertically centred
-legend_h <- max(e_legend_rows$y_top) + e_row_h
-e_legend_rows <- e_legend_rows %>% mutate(y=(e_fig_height + legend_h) / 2 - y_top - e_row_h / 2)
+## widths of the columns (labels, totals and symbols aligned within a column)
+e_cols <- e_legend_rows %>%
+  group_by(col) %>%
+  summarise(
+    label_w=max(c(0, text_width_in(label[kind == "entry"], e_text_pt))),
+    count_w=max(c(0, text_width_in(na.omit(n_label), e_text_pt))),
+    title_w=max(c(0, text_width_in(label[kind == "title"], e_title_pt, bold=TRUE))),
+    repo_w=max(c(0, text_width_in(label[kind == "repository"], e_text_pt))),
+    max_symbols=max(c(0, lengths(str_split(na.omit(repository[kind == "entry"]), ";")))),
+    height=max(y_top) + e_row_h,
+    .groups="drop"
+  ) %>%
+  mutate(
+    x_count=x_label + label_w * 1.08 + if_else(count_w > 0, 0.15 + count_w * 1.08, 0),
+    x_symbol=x_count + 0.15,   # measured widths are a bit smaller than in the png
+    width=pmax(
+      if_else(max_symbols > 0, x_symbol + pmax(max_symbols - 1, 0) * e_symbol_gap + 0.15, x_count + 0.05),
+      x_label + title_w + 0.05,
+      x_label + repo_w + 0.1
+    )
+  )
+
+if (e_legend_position == "bottom") {
+  ## columns side by side, a new line when the figure width (= e_fig_height) is reached; lines centred
+  line <- integer(nrow(e_cols)); used <- 0; cur <- 1L
+  for (k in seq_len(nrow(e_cols))) {
+    if (used > 0 && used + e_col_gap + e_cols$width[k] > e_fig_height) { cur <- cur + 1L; used <- 0 }
+    used <- used + (if (used > 0) e_col_gap else 0) + e_cols$width[k]
+    line[k] <- cur
+  }
+  e_cols <- e_cols %>%
+    mutate(line=line) %>%
+    group_by(line) %>%
+    mutate(
+      x0=cumsum(lag(width + e_col_gap, default=0)),
+      x0=x0 + (e_fig_height - (sum(width) + (n() - 1) * e_col_gap)) / 2,
+      line_h=max(height)
+    ) %>%
+    ungroup()
+  e_lines <- e_cols %>% distinct(line, line_h) %>% arrange(line) %>%
+    mutate(y0=cumsum(lag(line_h + e_line_gap, default=0)))
+  e_cols <- e_cols %>% left_join(select(e_lines, line, y0), by="line")
+  e_legend_width <- e_fig_height
+  e_legend_height <- sum(e_lines$line_h) + (nrow(e_lines) - 1) * e_line_gap + 2 * e_bottom_pad
+  e_legend_rows <- e_legend_rows %>%
+    left_join(select(e_cols, col, x0, y0, x_count, x_symbol), by="col") %>%
+    mutate(y=e_legend_height - e_bottom_pad - y0 - y_top - e_row_h / 2)
+} else {
+  ## one column, vertically centred in a panel as high as the figure
+  e_legend_width <- e_cols$width[1]
+  e_legend_height <- e_fig_height
+  legend_h <- e_cols$height[1]
+  e_legend_rows <- e_legend_rows %>%
+    mutate(x0=0, x_count=e_cols$x_count[1], x_symbol=e_cols$x_symbol[1],
+           y=(e_fig_height + legend_h) / 2 - y_top - e_row_h / 2)
+}
 
 legend_symbols <- bind_rows(
   ## entries: symbols in the repository column
   e_legend_rows %>%
     filter(kind == "entry", !is.na(repository)) %>%
-    select(y, repository_list=repository) %>%
+    mutate(row_id=row_number()) %>%
+    select(row_id, x0, x_symbol, y, repository_list=repository) %>%
     mutate(repository=str_split(repository_list, "\\s*;\\s*")) %>%
     unnest(repository) %>%
-    group_by(y) %>%
-    mutate(x=x_symbol + (row_number() - 1) * e_symbol_gap) %>%
+    group_by(row_id) %>%
+    mutate(x=x0 + x_symbol + (row_number() - 1) * e_symbol_gap) %>%
     ungroup() %>%
     inner_join(repository_palette %>% select(repository, shape, color), by="repository"),
   ## repository key: symbol in the place of the colour box
-  e_legend_rows %>% filter(kind == "repository") %>% transmute(y, repository, x=mean(x_box), shape, color)
+  e_legend_rows %>% filter(kind == "repository") %>% transmute(y, repository, x=x0 + mean(x_box), shape, color)
 )
 unknown_repositories <- setdiff(
   unlist(str_split(na.omit(e_legend_rows$repository[e_legend_rows$kind == "entry"]), "\\s*;\\s*")),
@@ -910,37 +964,40 @@ if (length(unknown_repositories) > 0) warning("repositories not in repository_pa
 e_legend_plot <- ggplot() +
   geom_rect(
     data=filter(e_legend_rows, kind == "entry"),
-    aes(xmin=x_box[1], xmax=x_box[2], ymin=y - e_row_h * 0.36, ymax=y + e_row_h * 0.36, fill=color)
+    aes(xmin=x0 + x_box[1], xmax=x0 + x_box[2], ymin=y - e_row_h * 0.36, ymax=y + e_row_h * 0.36, fill=color)
   ) +
   geom_text(
     data=filter(e_legend_rows, kind == "title"),
-    aes(x=x_box[1], y=y, label=label), hjust=0, size=e_title_pt / .pt, fontface="bold"
+    aes(x=x0 + x_box[1], y=y, label=label), hjust=0, size=e_title_pt / .pt, fontface="bold"
   ) +
   geom_text(
     data=filter(e_legend_rows, kind != "title"),
-    aes(x=x_label, y=y, label=label), hjust=0, size=e_text_pt / .pt
+    aes(x=x0 + x_label, y=y, label=label), hjust=0, size=e_text_pt / .pt
   ) +
   geom_text(
     data=filter(e_legend_rows, !is.na(n_label)),
-    aes(x=x_count, y=y, label=n_label), hjust=1, size=e_text_pt / .pt, color="grey25"
+    aes(x=x0 + x_count, y=y, label=n_label), hjust=1, size=e_text_pt / .pt, color="grey25"
   ) +
   geom_point(data=legend_symbols, aes(x, y, shape=shape, fill=color), color="white", size=2.4, stroke=0.3) +
   scale_fill_identity() +
   scale_shape_identity() +
-  coord_cartesian(xlim=c(0, e_legend_width), ylim=c(0, e_fig_height), expand=FALSE) +
+  coord_cartesian(xlim=c(0, e_legend_width), ylim=c(0, e_legend_height), expand=FALSE) +
   theme_void() +
   theme(plot.margin=margin(0, 0, 0, 0), plot.background=element_rect(fill="white", color=NA))
 
-if (e_legend_position != "none" && length(e_legend_blocks) > 0) {
+e_width <- e_fig_height
+e_height <- e_fig_height
+e_figure <- e_plot
+if (e_legend_position == "right" && length(e_legend_blocks) > 0) {
   e_width <- e_fig_height + e_legend_width + 0.1
   e_figure <- patchwork::wrap_plots(e_plot, e_legend_plot, widths=c(e_fig_height, e_legend_width + 0.1))
-} else {
-  e_width <- e_fig_height
-  e_figure <- e_plot
+} else if (e_legend_position == "bottom" && length(e_legend_blocks) > 0) {
+  e_height <- e_fig_height + e_legend_height
+  e_figure <- patchwork::wrap_plots(e_plot, e_legend_plot, ncol=1, heights=c(e_fig_height, e_legend_height))
 }
 
-ggsave(file.path(plot_dir, paste0(file_stem, ".png")), e_figure, width=e_width, height=e_fig_height, dpi=400, bg="white")
-ggsave_pdf(file.path(plot_dir, paste0(file_stem, ".pdf")), e_figure, width=e_width, height=e_fig_height)
+ggsave(file.path(plot_dir, paste0(file_stem, ".png")), e_figure, width=e_width, height=e_height, dpi=400, bg="white")
+ggsave_pdf(file.path(plot_dir, paste0(file_stem, ".pdf")), e_figure, width=e_width, height=e_height)
 }
 
 ## the figure in colour_scheme / site_colour_scheme, and every combination of colour_scheme_previews

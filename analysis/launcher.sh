@@ -9,6 +9,9 @@
 ##             analysis/metab/  -> <DATA_ROOT>/analysis/metab/<date>_<time>_<ampliseq run>/
 ##   tem       TEM annotation analysis (QC, organelles, clustering, maps)    analysis/tem/
 ##             -> <DATA_ROOT>/analysis/tem/<date>_<time>_round<ROUNDS>/
+##   fig3      paper figure 3: TEM detail images + clustering heatmap + correlation   analysis/fig3/
+##             -> <DATA_ROOT>/analysis/fig3/<date>_<time>[_<note>]/ (uses the tem run of the same
+##             launch, otherwise the newest tem run with the step 06 objects)
 ## tem step 13 combines TEM with the metab trophic modes: it uses the metab run of the same launch,
 ## otherwise the newest metab run that has the table (or TEM_METAB_TROPHIC_TABLE below).
 ##
@@ -19,8 +22,8 @@ set -euo pipefail
 
 ## ======================================================================================
 ## ---- what to run ----
-## modules, in this order; any subset, e.g. "overview" or "metab tem"
-MODULES="overview metab tem"
+## modules, in this order; any subset, e.g. "overview" or "metab tem" or "fig3"
+MODULES="overview metab tem fig3"
 
 ## steps per module; empty = all steps of that module
 ##   overview: data (new snapshot from the sheets), figure, sheet (mapping sheet); default "figure"
@@ -98,7 +101,7 @@ export ROUNDS=1
 ##   https://docs.google.com/spreadsheets/d/18b2AVslU7sOQOTRRIwxGHKPtrh00ezT-byOrQpiVo8Y/edit?gid=0#gid=0
 export TEM_COLLECTION_SHEET_URL=""
 ## step 06: number of clusters; empty = automatic (k_method in 06). Features: use_features in tem/assoc_common.R
-export TEM_CLUSTER_K=5
+export TEM_CLUSTER_K=6
 ## step 10: reduction of the PNGs (4 -> 28 nm/px, ~22k px per figure; 2 -> ~40k px)
 export TEM_SCALE_FACTOR=4
 ## step 10: size of the plot part of the cluster tree figure and upper limit of the cell image size
@@ -107,6 +110,16 @@ export TEM_TREE_IMAGE_SCALE=0.5
 ## step 13: metab table 06_trophic_modes_site_fraction.tsv; empty = from the metab run of this
 ## launch, otherwise the newest metab run that has it
 TEM_METAB_TROPHIC_TABLE=""
+
+## ---- fig3 settings ----
+## tem run with objects/clust_heatmap_data.rds (steps 05 / 06); empty = the tem run of this launch,
+## otherwise the newest one that has them
+FIG3_TEM_RUN=""
+## TEM detail images (panelNN_*.png, panel07_08_combined_*.png, extracted from Marco_biobank.ai)
+export FIG3_IMAGE_DIR=$TREC_DATA_ROOT/Marco_biobank_images
+## note appended to the run folder name
+export FIG3_RUN_NOTE=""
+## layout, sizes and which correlation heatmap (corr_plot): settings section of fig3/fig3.R
 
 
 ## ======================================================================================
@@ -170,10 +183,21 @@ for module in $MODULES; do
       fi
       # shellcheck disable=SC2086
       bash "$analysis_dir/tem/run_analysis.sh" "$runs_root/tem" $TEM_STEPS
-      summary+=("tem:             $(newest "$runs_root/tem")")
+      tem_run=$(newest "$runs_root/tem")
+      summary+=("tem:             $tem_run")
+      ## fig3 uses this run when it has the step 06 objects
+      if [[ -z "$FIG3_TEM_RUN" && -f "$tem_run/objects/clust_heatmap_data.rds" ]]; then
+        FIG3_TEM_RUN=$tem_run
+      fi
+      ;;
+    fig3)
+      [[ -d "$FIG3_IMAGE_DIR" ]] || { echo "Images not found: $FIG3_IMAGE_DIR"; exit 1; }
+      if [[ -n "$FIG3_TEM_RUN" ]]; then export FIG3_TEM_RUN; echo "tem run for fig3: $FIG3_TEM_RUN"; fi
+      bash "$analysis_dir/fig3/run_fig3.sh"
+      summary+=("fig3:            $(newest "$runs_root/fig3")")
       ;;
     *)
-      echo "Unknown module: $module (overview, metab, tem)"; exit 1 ;;
+      echo "Unknown module: $module (overview, metab, tem, fig3)"; exit 1 ;;
   esac
 done
 
